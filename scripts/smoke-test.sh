@@ -7,10 +7,20 @@ PKG=com.example.rustvoxelsandbox
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-# Dismiss Android's first-run immersive-mode tip so the captured frame shows the game.
+# Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
 sleep 2
-adb shell input tap 510 190 || true
-sleep 48
+if adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
+  adb pull /sdcard/window.xml window.xml >/dev/null 2>&1 || true
+  BOUNDS=$(grep -oE 'text="Got it"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' window.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 || true)
+  if [ -n "$BOUNDS" ]; then
+    X1=$(echo "$BOUNDS" | sed -E 's/\[([0-9]+),.*/\1/')
+    Y1=$(echo "$BOUNDS" | sed -E 's/\[[0-9]+,([0-9]+)\].*/\1/')
+    X2=$(echo "$BOUNDS" | sed -E 's/.*\]\[([0-9]+),.*/\1/')
+    Y2=$(echo "$BOUNDS" | sed -E 's/.*\,([0-9]+)\].*/\1/')
+    adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2)) || true
+  fi
+fi
+sleep 3
 
 dump_shot() {
   # Prints a downscaled JPEG as base64 so the picture can be read from the CI log.
