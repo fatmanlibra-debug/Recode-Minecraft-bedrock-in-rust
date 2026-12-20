@@ -97,6 +97,21 @@ jobs:
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
 
+      - name: Fix Android GameActivity Maven coordinate
+        working-directory: \${{ steps.project.outputs.project_dir }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle_file = Path("android/app/build.gradle")
+          source = gradle_file.read_text()
+          source = source.replace(
+              "com.google.androidgamesdk:game-activity",
+              "androidx.games:games-activity"
+          )
+          gradle_file.write_text(source)
+          PY
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
