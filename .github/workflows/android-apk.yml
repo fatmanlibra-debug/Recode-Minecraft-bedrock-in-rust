@@ -36,7 +36,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -45,7 +45,26 @@ jobs:
         run: cargo install cargo-ndk --locked
 
       - name: Build Rust Android library
-        run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -62,3 +81,44 @@ jobs:
           name: rust-voxel-sandbox-android-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  smoke-test:
+    name: Emulator smoke test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-voxel-sandbox-android-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ./scripts/smoke-test.sh apk/app-debug.apk
+
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output
+          path: |
+            smoke-screenshot.png
+            smoke-logcat.txt
+          if-no-files-found: ignore

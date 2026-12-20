@@ -40,6 +40,7 @@ pub struct Player;
 fn setup_scene(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
+        Msaa::Off,
         Transform::from_xyz(24.0, 27.0, 34.0)
             .looking_at(Vec3::new(24.0, 0.0, 24.0), Vec3::Y),
         Player,

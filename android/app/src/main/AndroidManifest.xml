@@ -5,7 +5,7 @@
     <application
         android:allowBackup="false"
         android:label="Rust Voxel Sandbox"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/AppTheme"
         android:hasCode="true">
         <activity
             android:name=".MainActivity"
