@@ -64,17 +64,40 @@ dump_shot() {
 }
 
 dump_shot shot1_start
-SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
-W=${SIZE%x*}; H=${SIZE#*x}
-# The game is landscape; touch coordinates follow the physical (portrait) panel on some images,
-# so swipe along both axes to make sure movement and look input are exercised.
-adb shell input swipe $((W/5)) $((H/2)) $((W/5)) $((H/3)) 3000 &
-adb shell input swipe $((W*3/4)) $((H/2)) $((W*3/4+300)) $((H/2)) 1500 &
-sleep 4
+# wm size reports the natural portrait panel, even when the app is in landscape.
+# Read the actual landscape frame size from the PNG IHDR and stay away from OS gesture edges.
+read -r W H < <(python3 - <<'PY'
+import struct
+with open("shot1_start.png", "rb") as f:
+    header = f.read(24)
+assert header[:8] == b"\x89PNG\r\n\x1a\n", "Missing valid screenshot"
+print(*struct.unpack(">II", header[16:24]))
+PY
+)
+echo "Game screenshot dimensions: ${W}x${H}"
+if [ "$W" -le "$H" ]; then
+  echo "SMOKE TEST FAILED: game did not enter landscape"
+  exit 1
+fi
+require_game_foreground() {
+  local state
+  state=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
+  if ! echo "$state" | grep -q "$PKG.*MainActivity"; then
+    echo "SMOKE TEST FAILED: game lost foreground at $1: $state"
+    adb logcat -d > smoke-logcat.txt
+    exit 1
+  fi
+}
+require_game_foreground start
+adb shell input swipe $((W/5)) $((H*65/100)) $((W/5)) $((H*45/100)) 1000
+adb shell input swipe $((W*3/4)) $((H*45/100)) $((W*85/100)) $((H*45/100)) 1000
+sleep 2
 dump_shot shot2_moving
-adb shell input tap $((W*3/4)) $((H/2))
+require_game_foreground movement
+adb shell input tap $((W*65/100)) $((H*45/100))
 sleep 2
 dump_shot shot3_after_tap
+require_game_foreground interaction
 
 PID=$(adb shell pidof "$PKG:game" | tr -d '\r')
 ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
