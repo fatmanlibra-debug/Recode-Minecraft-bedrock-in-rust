@@ -7,7 +7,10 @@ PKG=com.example.rustvoxelsandbox
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 50
+# Dismiss Android's first-run immersive-mode tip so the captured frame shows the game.
+sleep 2
+adb shell input tap 510 190 || true
+sleep 48
 
 PID=$(adb shell pidof "$PKG" | tr -d '\r')
 ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
