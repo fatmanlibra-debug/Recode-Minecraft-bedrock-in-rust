@@ -4,9 +4,9 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
-## Current source — 0.6.0 (release pending CI)
+## Current release — 0.6.0
 
-This development update adds an Android launcher, local world slots, Creative and early Survival gameplay, and scoped behavior-pack recipe imports. See [launcher and compatibility details](LAUNCHER.md). The last verified public APK remains available on Releases.
+This published Android update adds an Android launcher, local world slots, Creative and early Survival gameplay, and scoped behavior-pack recipe imports. See [launcher and compatibility details](LAUNCHER.md). The 0.6.0 APK is published on Releases after Android API 33 and 35 emulator checks.
 
 Current 0.6 source features:
 
