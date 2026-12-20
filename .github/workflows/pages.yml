@@ -1,11 +1,7 @@
 name: Publish Voxelwild Website
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - ".github/workflows/pages.yml"
+  # Optional GitHub Pages deployment; the live project site is hosted separately.
   workflow_dispatch:
 
 permissions:
@@ -32,3 +28,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+

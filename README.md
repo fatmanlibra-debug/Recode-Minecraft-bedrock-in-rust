@@ -4,14 +4,16 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
-## Frontier 0.7.0 source — build verification in progress
+## Frontier 0.7.0 — released (build 61)
 
-Android launcher Play / Locker / Versions, three instant built-in packs, imported supported data recipes and PNG block textures, isolated Classic 0.6 edition workflow, six local worlds, legacy/new terrain generation, 36 placeable blocks across four pages, nine biome types including broad oceans, food, oxygen, health, fall damage and 21 built-in recipes. New worlds default to Survival. Safe rendering uses independent HUD icon textures, flat opaque water and reduced rendering effects; physical Galaxy A16 testing is still required. See [launcher and pack compatibility](LAUNCHER.md).
+Android launcher Play / Locker / Versions, three instant built-in packs, imported supported data recipes and PNG block textures, isolated Classic 0.6 edition, six local worlds, legacy/new terrain generation, 36 placeable blocks across four pages, nine biome types including broad oceans, food, oxygen, health, fall damage and 21 built-in recipes. New worlds default to Survival. Safe rendering uses independent HUD icon textures, flat opaque water and reduced rendering effects; physical Galaxy A16 testing is still required. See [launcher and pack compatibility](LAUNCHER.md).
 
 ## Get Voxelwild
 
 - **Android APK:** [Download the latest release](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/latest)
 - **Website:** [Voxelwild home](https://voxelwild.evenhoneydew4.chatgpt.site)
+- **Classic 0.6:** [Install the independent legacy edition](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6)
+- **Sample packs:** [Riverstone and Workshop](packs/README.md)
 - **Updates:** [Release notes](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases)
 
 Install note: Android may ask you to allow installs from your browser or file manager. Only install APKs published in this repository's Releases.
@@ -23,20 +25,20 @@ Install note: Android may ask you to allow installs from your browser or file ma
 - Space / Left Shift: rise / descend while flying
 - F: toggle flying
 - E / middle click: place; left click: break or attack; right drag: look
-- Q: switch block page; C: craft in Survival
+- Q: switch block page; R: next recipe; C: craft; H: eat berries
 - F5: save
 
 ### Touch
 - Drag left side: move
 - Drag right side: look
 - Tap the look zone: place; hold: break or attack
-- BLOCKS: switch page; CRAFT: craft in Survival
+- BLOCKS: switch page; RECIPE: cycle recipes; MAKE: craft; EAT: eat berries
 
 Touch controls are still being refined.
 
 ## Roadmap
 
-The following milestones describe the next work on the original sandbox. Partial implementations in 0.6 are called out; unfinished work is not presented as a released feature.
+The following milestones describe the next work on the original sandbox. Partial implementations in 0.7 are called out; unfinished work is not presented as a released feature.
 
 ### World and terrain
 - [ ] Editable chunk palette and persistent block changes
@@ -46,14 +48,14 @@ The following milestones describe the next work on the original sandbox. Partial
 - [ ] Better trees, plants, and environmental decoration
 
 ### Survival and building
-- [ ] Full inventory screen and item stacks (0.6 has per-block counts)
-- [ ] Crafting grid, tools, durability, and progression (0.6 has basic recipes)
-- [ ] Hunger, richer damage rules, and progression balance (0.6 has health and respawn)
+- [ ] Full inventory screen and item stacks (0.7 has per-block counts)
+- [ ] Crafting grid, tools, durability, and progression (0.7 has one- and two-input recipes)
+- [ ] Richer damage rules and progression balance (0.7 has hunger, oxygen, fall damage, health and respawn)
 - [ ] Reliable block targeting, placement, and breaking
 - [ ] Furnaces, storage, doors, and interactive blocks
 
 ### Living world
-- [ ] Passive wildlife and more hostile creature types (0.6 has one nighttime creature)
+- [ ] Passive wildlife and more hostile creature types (0.7 has one nighttime creature)
 - [ ] Creature navigation, behaviors, and drops
 - [ ] Day/night gameplay and weather
 - [ ] Ambient audio, sound effects, and music
@@ -61,13 +63,13 @@ The following milestones describe the next work on the original sandbox. Partial
 ### Technology and community
 - [ ] Safer, documented mod API with manifests and permissions
 - [ ] Mod asset loading and custom block definitions
-- [ ] Desktop backup management, save migration, and recovery (0.6 has Android ZIP backup/restore)
+- [ ] Desktop backup management, save migration, and recovery (0.7 has Android ZIP backup/restore)
 - [ ] Multiplayer architecture and dedicated-server research
 - [ ] Windows and Linux packaging and release automation
 
 ### Quality
 - [ ] Galaxy A16 and broader real-device performance profiling
-- [ ] Battery-aware quality presets and real-device frame-time profiling (0.6 has fixed and adaptive presets)
+- [ ] Battery-aware quality presets and real-device frame-time profiling (0.7 has Safe, Low and Adaptive presets)
 - [ ] Accessibility and reduced-motion settings
 - [ ] Save migration and crash recovery
 - [ ] Automated gameplay regression tests
@@ -82,7 +84,7 @@ See [ANDROID_BUILD.md](ANDROID_BUILD.md) for Android build instructions.
 
 ## Project status and honesty
 
-The Android build and emulator smoke tests run in GitHub Actions. Emulator success is not a substitute for testing on physical phones. In particular, performance and compatibility on the Samsung Galaxy A16 5G still need real-device verification.
+The Frontier 0.7 and Classic 0.6 Android APKs both passed API 33 and API 35 emulator smoke tests. Frontier tests activated a pack, verified Survival and generator settings, launched gameplay and captured four stationary frames per emulator. The sampled hotbar region was unchanged in those frames. Linux and Windows checks and unit tests passed. The Android build and emulator smoke tests run in GitHub Actions. Emulator success is not a substitute for testing on physical phones. In particular, performance and compatibility on the Samsung Galaxy A16 5G still need real-device verification.
 
 The current prototype includes an early survival loop and simple hostile creatures, but not a complete survival loop, full inventory/crafting, multiplayer, or a production-ready mod sandbox. These are development goals, not advertised existing features.
 
