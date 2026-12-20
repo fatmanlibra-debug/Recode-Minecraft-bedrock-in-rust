@@ -9,7 +9,7 @@ use crate::blocks::{hash2, Block};
 use crate::player::Player;
 use crate::world::{VoxelWorld, RENDER_DIST};
 
-pub const DAY_LENGTH: f32 = 600.0;
+pub const DAY_LENGTH: f32 = 1200.0;
 
 #[derive(Resource)]
 pub struct TimeOfDay(pub f32);
@@ -28,9 +28,6 @@ pub struct Cloud {
     speed: f32,
 }
 
-#[derive(Resource)]
-pub struct CloudMat(Handle<StandardMaterial>);
-
 fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -43,7 +40,7 @@ pub fn setup_sky(
 ) {
     commands.spawn((
         DirectionalLight {
-            illuminance: 10_000.0,
+            illuminance: 7_800.0,
             shadows_enabled: false,
             ..default()
         },
@@ -68,13 +65,12 @@ pub fn setup_sky(
     commands.spawn((Mesh3d(quad), MeshMaterial3d(moon_mat), Transform::default(), SkyBody::Moon));
 
     let cloud_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.85),
+        base_color: Color::srgb(0.92, 0.95, 1.0),
         unlit: true,
         fog_enabled: false,
-        alpha_mode: AlphaMode::Blend,
         ..default()
     });
-    for i in 0..40 {
+    for i in 0..16 {
         let x = (hash2(i, 1, 7) - 0.5) * 400.0;
         let z = (hash2(i, 2, 7) - 0.5) * 400.0;
         let sx = 10.0 + hash2(i, 3, 7) * 18.0;
@@ -83,18 +79,15 @@ pub fn setup_sky(
             Mesh3d(meshes.add(Cuboid::new(sx, 2.0, sz))),
             MeshMaterial3d(cloud_mat.clone()),
             Transform::from_xyz(x, 58.0, z),
-            Cloud { speed: 1.2 + hash2(i, 5, 7) },
+            Cloud { speed: 0.35 + hash2(i, 5, 7) * 0.45 },
         ));
     }
-    commands.insert_resource(CloudMat(cloud_mat));
 }
 
 pub fn update_sky(
     time: Res<Time>,
     mut tod: ResMut<TimeOfDay>,
     world: Res<VoxelWorld>,
-    cloud_mat: Res<CloudMat>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<AmbientLight>,
     mut fog: Query<&mut DistanceFog>,
@@ -119,9 +112,9 @@ pub fn update_sky(
     let day = smooth(-0.08, 0.22, elev);
     let dusk = (1.0 - elev.abs() / 0.28).clamp(0.0, 1.0);
 
-    let day_col = Vec3::new(0.47, 0.68, 0.96);
-    let night_col = Vec3::new(0.015, 0.02, 0.06);
-    let dusk_col = Vec3::new(0.95, 0.52, 0.30);
+    let day_col = Vec3::new(0.50, 0.70, 0.92);
+    let night_col = Vec3::new(0.025, 0.035, 0.075);
+    let dusk_col = Vec3::new(0.90, 0.48, 0.30);
     let mut sky = night_col.lerp(day_col, day);
     sky = sky.lerp(dusk_col, dusk * 0.6);
 
@@ -148,15 +141,15 @@ pub fn update_sky(
     let light_dir = if elev >= 0.0 { sun_dir } else { -sun_dir };
     for (mut tf, mut light) in &mut sun {
         *tf = Transform::default().looking_to(-light_dir, Vec3::Y);
-        light.illuminance = 700.0 + 9_800.0 * day;
+        light.illuminance = 550.0 + 7_250.0 * day;
         let warm = Vec3::new(1.0, 0.96, 0.88);
         let cool = Vec3::new(0.6, 0.7, 1.0);
         let c = cool.lerp(warm, day);
         light.color = Color::srgb(c.x, c.y, c.z);
     }
-    let amb = Vec3::new(0.35, 0.4, 0.55).lerp(Vec3::new(0.95, 0.97, 1.0), day);
+    let amb = Vec3::new(0.25, 0.30, 0.42).lerp(Vec3::new(0.78, 0.82, 0.88), day);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 40.0 + 380.0 * day;
+    ambient.brightness = 25.0 + 265.0 * day;
 
     for (mut tf, mut vis, body) in &mut bodies {
         let dir = if *body == SkyBody::Sun { sun_dir } else { -sun_dir };
@@ -166,10 +159,6 @@ pub fn update_sky(
         *vis = if up { Visibility::Inherited } else { Visibility::Hidden };
     }
 
-    if let Some(m) = materials.get_mut(&cloud_mat.0) {
-        let b = 0.25 + 0.75 * day;
-        m.base_color = Color::srgba(b, b, b + 0.03, 0.85);
-    }
     for (mut tf, cloud) in &mut clouds {
         tf.translation.x += cloud.speed * dt;
         let dx = tf.translation.x - pt.translation.x;
