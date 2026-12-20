@@ -103,6 +103,10 @@ jobs:
           sed -i "s#com.google.androidgamesdk:game-activity:[0-9.]*#androidx.games:games-activity:4.0.0#" app/build.gradle
           sed -i "s#com.google.androidgamesdk.GameActivity#androidx.games.activity.GameActivity#" \
             app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
+          # GameActivity extends androidx.core classes (OnApplyWindowInsetsListener),
+          # which must be on the compile classpath.
+          grep -q "androidx.core:core" app/build.gradle || \
+            sed -i "s#^\(\s*\)implementation 'androidx.games:games-activity:4.0.0'#&\n\1implementation 'androidx.core:core:1.13.1'#" app/build.gradle
           grep -n "games" app/build.gradle app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
 
       - name: Build Rust Android library
