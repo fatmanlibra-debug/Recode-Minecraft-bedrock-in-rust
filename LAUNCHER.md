@@ -1,4 +1,4 @@
-# Voxelwild 0.6 development update
+# Voxelwild 0.6.0 launcher and compatibility guide
 
 ## Android launcher
 
