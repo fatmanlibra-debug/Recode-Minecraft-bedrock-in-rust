@@ -1,9 +1,9 @@
 //! Block types and the procedurally generated, pixel-art texture atlas.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::image::ImageSampler;
+use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::math::URect;
+use bevy::render::render_resource::{Extent3d, TextureFormat};
 
 pub const TILE_PX: usize = 16;
 pub const T_GRASS_TOP: usize = 0;
@@ -20,7 +20,22 @@ pub const T_BRICKS: usize = 10;
 pub const T_BEDROCK: usize = 11;
 pub const T_WATER: usize = 12;
 pub const T_SNOW: usize = 13;
-pub const TILE_COUNT: usize = 14;
+pub const T_COAL: usize = 14;
+pub const T_IRON: usize = 15;
+pub const TILE_COUNT: usize = 16;
+/// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
+/// neighbouring tiles into each other.
+pub const CELL: usize = 32;
+pub const MARGIN: usize = 8;
+const MIPS: usize = 4;
+
+/// UV for a point (fu, fv in 0..1) inside a tile.
+pub fn tile_uv(tile: usize, fu: f32, fv: f32) -> [f32; 2] {
+    [
+        (tile as f32 * CELL as f32 + MARGIN as f32 + fu * TILE_PX as f32) / (TILE_COUNT * CELL) as f32,
+        (MARGIN as f32 + fv * TILE_PX as f32) / CELL as f32,
+    ]
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
@@ -38,6 +53,8 @@ pub enum Block {
     Water = 10,
     Bedrock = 11,
     Snow = 12,
+    Coal = 13,
+    Iron = 14,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,6 +91,8 @@ impl Block {
             10 => Block::Water,
             11 => Block::Bedrock,
             12 => Block::Snow,
+            13 => Block::Coal,
+            14 => Block::Iron,
             _ => Block::Air,
         }
     }
@@ -108,6 +127,8 @@ impl Block {
             Block::Water => T_WATER,
             Block::Bedrock => T_BEDROCK,
             Block::Snow => T_SNOW,
+            Block::Coal => T_COAL,
+            Block::Iron => T_IRON,
             Block::Air => T_STONE,
         }
     }
@@ -127,6 +148,8 @@ impl Block {
             Block::Water => "Water",
             Block::Bedrock => "Bedrock",
             Block::Snow => "Snow",
+            Block::Coal => "Coal Ore",
+            Block::Iron => "Iron Ore",
         }
     }
 
@@ -141,6 +164,8 @@ impl Block {
             Block::Planks => Color::srgb(0.68, 0.53, 0.32),
             Block::Bricks => Color::srgb(0.60, 0.27, 0.21),
             Block::Snow => Color::srgb(0.95, 0.97, 1.0),
+            Block::Coal => Color::srgb(0.2, 0.2, 0.22),
+            Block::Iron => Color::srgb(0.75, 0.6, 0.5),
             _ => Color::srgb(0.3, 0.3, 0.3),
         }
     }
@@ -233,6 +258,16 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
                 c([0.60, 0.27, 0.21], 0.8 + n * 0.4)
             }
         }
+        T_COAL | T_IRON => {
+            let spot = hash2(x / 3, y / 3, tile as u32 * 13) > 0.6 && hash2(x, y, 51) > 0.25;
+            if spot && tile == T_COAL {
+                c([0.10, 0.10, 0.11], 0.8 + n * 0.5)
+            } else if spot {
+                c([0.82, 0.62, 0.48], 0.85 + n * 0.3)
+            } else {
+                c([0.50, 0.50, 0.52], 0.85 + n * 0.3)
+            }
+        }
         T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
         T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
         _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
@@ -253,50 +288,83 @@ pub fn setup_atlas(
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let width = TILE_PX * TILE_COUNT;
-    let height = TILE_PX;
-    let mut data = vec![0u8; width * height * 4];
+    let width = CELL * TILE_COUNT;
+    let height = CELL;
+    let mut level0 = vec![0u8; width * height * 4];
     for t in 0..TILE_COUNT {
-        for y in 0..TILE_PX {
-            for x in 0..TILE_PX {
-                let p = pixel(t, x as i32, y as i32);
-                let i = (y * width + t * TILE_PX + x) * 4;
-                data[i..i + 4].copy_from_slice(&p);
+        for cy in 0..CELL {
+            for cx in 0..CELL {
+                let sx = (cx as i32 - MARGIN as i32).clamp(0, TILE_PX as i32 - 1);
+                let sy = (cy as i32 - MARGIN as i32).clamp(0, TILE_PX as i32 - 1);
+                let p = pixel(t, sx, sy);
+                let i = (cy * width + t * CELL + cx) * 4;
+                level0[i..i + 4].copy_from_slice(&p);
             }
         }
     }
-    let mut image = Image::new(
-        Extent3d {
-            width: width as u32,
-            height: height as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.sampler = ImageSampler::nearest();
+    // Box-filtered mip chain, stored level after level.
+    let mut data = level0.clone();
+    let (mut w, mut h) = (width, height);
+    let mut prev = level0;
+    for _ in 1..MIPS {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            for x in 0..nw {
+                for ch in 0..4 {
+                    let mut sum = 0u32;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let sx = (x * 2 + dx).min(w - 1);
+                        let sy = (y * 2 + dy).min(h - 1);
+                        sum += prev[(sy * w + sx) * 4 + ch] as u32;
+                    }
+                    next[(y * nw + x) * 4 + ch] = (sum / 4) as u8;
+                }
+            }
+        }
+        data.extend_from_slice(&next);
+        prev = next;
+        w = nw;
+        h = nh;
+    }
+
+    let mut image = Image::default();
+    image.data = data;
+    image.texture_descriptor.size = Extent3d {
+        width: width as u32,
+        height: height as u32,
+        depth_or_array_layers: 1,
+    };
+    image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+    image.texture_descriptor.mip_level_count = MIPS as u32;
+    // Crisp pixels up close, smooth mip-mapped colours in the distance (no shimmering).
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..default()
+    });
     let image = images.add(image);
-    let layout = layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(TILE_PX as u32, TILE_PX as u32),
-        TILE_COUNT as u32,
-        1,
-        None,
-        None,
-    ));
+
+    let mut layout = TextureAtlasLayout::new_empty(UVec2::new(width as u32, height as u32));
+    for t in 0..TILE_COUNT {
+        let x = (t * CELL + MARGIN) as u32;
+        layout.add_texture(URect::new(x, MARGIN as u32, x + TILE_PX as u32, (MARGIN + TILE_PX) as u32));
+    }
+    let layout = layouts.add(layout);
+
+    // Unlit: all shading (face direction, ambient occlusion, skylight) is baked into vertex colours
+    // like real Minecraft, and the day/night tint is applied through the material colour.
     let solid = materials.add(StandardMaterial {
         base_color_texture: Some(image.clone()),
-        perceptual_roughness: 1.0,
-        reflectance: 0.0,
+        unlit: true,
         ..default()
     });
     let water = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.7),
+        base_color: Color::srgba(1.0, 1.0, 1.0, 0.72),
         base_color_texture: Some(image.clone()),
         alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.3,
-        reflectance: 0.2,
+        unlit: true,
         cull_mode: None,
         double_sided: true,
         ..default()

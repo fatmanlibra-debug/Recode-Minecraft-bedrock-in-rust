@@ -1,12 +1,14 @@
 //! Player entity, input aggregation, physics and block interaction.
 
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseWheel};
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::gizmos::config::{DefaultGizmoConfigGroup, GizmoConfigStore};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::camera::Projection;
 
-use crate::blocks::{hash2, Block, HOTBAR};
-use crate::world::{raycast, DirtyChunks, VoxelWorld, HEIGHT, RENDER_DIST};
+use crate::blocks::{hash2, Atlas, Block, HOTBAR};
+use crate::world::{block_cube_mesh, raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
 
 const HALF_W: f32 = 0.3;
 const BODY_H: f32 = 1.8;
@@ -78,41 +80,108 @@ pub struct Particle {
 #[derive(Resource)]
 pub struct ParticleMesh(pub Handle<Mesh>);
 
+#[derive(Resource, Default)]
+pub struct Underwater(pub bool);
+
+/// 1.0 right after placing/breaking, decays to 0; drives the hand animation.
+#[derive(Resource, Default)]
+pub struct Swing(pub f32);
+
+#[derive(Component)]
+pub struct HeldBlock;
+
+pub fn setup_gizmos(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
+    // Draw the block outline slightly in front of the terrain so it never z-fights.
+    config.depth_bias = -0.02;
+    config.line_width = 2.5;
+}
+
 pub fn spawn_player(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     init: Res<InitialState>,
+    dist: Res<RenderDist>,
+    atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
 ) {
     hotbar.selected = init.slot.min(HOTBAR.len() - 1);
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
-    let end = (RENDER_DIST * 16) as f32;
-    commands.spawn((
-        Camera3d::default(),
-        Msaa::Off,
-        Projection::Perspective(PerspectiveProjection {
-            fov: 72.0_f32.to_radians(),
-            near: 0.05,
-            far: 1000.0,
-            ..default()
-        }),
-        DistanceFog {
-            color: Color::srgb(0.47, 0.68, 0.96),
-            falloff: FogFalloff::Linear {
-                start: end * 0.55,
-                end: end - 4.0,
+    let end = (dist.0 * 16) as f32;
+    let hand_mesh = meshes.add(block_cube_mesh(hotbar.block()));
+    commands
+        .spawn((
+            Camera3d::default(),
+            Msaa::Off,
+            // All lighting is baked, so skip tone mapping for exact, Minecraft-like colours.
+            Tonemapping::None,
+            Projection::Perspective(PerspectiveProjection {
+                fov: 72.0_f32.to_radians(),
+                near: 0.05,
+                far: 1000.0,
+                ..default()
+            }),
+            DistanceFog {
+                color: Color::srgb(0.47, 0.68, 0.96),
+                falloff: FogFalloff::Linear {
+                    start: end * 0.5,
+                    end: end - 4.0,
+                },
+                ..default()
             },
-            ..default()
-        },
-        Transform::from_translation(init.pos + Vec3::Y * EYE),
-        Player {
-            vel: Vec3::ZERO,
-            on_ground: false,
-            flying: init.flying,
-            yaw: init.yaw,
-            pitch: init.pitch,
-        },
-    ));
+            Transform::from_translation(init.pos + Vec3::Y * EYE),
+            Player {
+                vel: Vec3::ZERO,
+                on_ground: false,
+                flying: init.flying,
+                yaw: init.yaw,
+                pitch: init.pitch,
+            },
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Mesh3d(hand_mesh),
+                MeshMaterial3d(atlas.solid.clone()),
+                Transform::from_xyz(0.42, -0.38, -0.75)
+                    .with_rotation(Quat::from_euler(EulerRot::YXZ, -0.55, 0.25, 0.0))
+                    .with_scale(Vec3::splat(0.30)),
+                HeldBlock,
+            ));
+        });
+}
+
+/// Keeps the held block in sync with the hotbar and animates bobbing and swinging.
+pub fn animate_hand(
+    time: Res<Time>,
+    hotbar: Res<Hotbar>,
+    mut swing: ResMut<Swing>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    player: Query<&Player>,
+    mut hand: Query<(&mut Transform, &mut Mesh3d), With<HeldBlock>>,
+    mut shown: Local<usize>,
+) {
+    let dt = time.delta_secs();
+    if swing.0 > 0.0 {
+        swing.0 = (swing.0 - dt * 4.5).max(0.0);
+    }
+    let speed = player
+        .get_single()
+        .map(|p| Vec2::new(p.vel.x, p.vel.z).length())
+        .unwrap_or(0.0);
+    let Ok((mut tf, mut mesh)) = hand.get_single_mut() else { return; };
+    if *shown != hotbar.selected + 1 {
+        *shown = hotbar.selected + 1;
+        mesh.0 = meshes.add(block_cube_mesh(hotbar.block()));
+    }
+    let t = time.elapsed_secs();
+    let bob = (speed / 5.0).min(1.0);
+    let s = (swing.0 * std::f32::consts::PI).sin();
+    tf.translation = Vec3::new(
+        0.42 - s * 0.18,
+        -0.38 + (t * 9.0).sin().abs() * 0.015 * bob - s * 0.12,
+        -0.75 - s * 0.22,
+    );
+    tf.rotation = Quat::from_euler(EulerRot::YXZ, -0.55 + s * 0.5, 0.25 - s * 0.9, 0.0);
 }
 
 pub fn reset_input(mut input: ResMut<PlayerInput>) {
@@ -347,10 +416,14 @@ pub fn block_interaction(
     mut world: ResMut<VoxelWorld>,
     mut dirty: ResMut<DirtyChunks>,
     particle_mesh: Res<ParticleMesh>,
+    mut swing: ResMut<Swing>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     q: Query<&Transform, With<Player>>,
 ) {
     let Ok(tf) = q.get_single() else { return; };
+    if input.break_ || input.place {
+        swing.0 = 1.0;
+    }
     let Some((hit, normal)) = selection.hit else { return; };
     if input.break_ {
         let b = world.get(hit);

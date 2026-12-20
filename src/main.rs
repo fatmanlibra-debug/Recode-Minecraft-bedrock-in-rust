@@ -34,13 +34,17 @@ fn main() {
         .init_resource::<player::Selection>()
         .init_resource::<world::DirtyChunks>()
         .init_resource::<world::LoadedChunks>()
+        .init_resource::<world::Streaming>()
+        .init_resource::<player::Swing>()
+        .init_resource::<player::Underwater>()
+        .insert_resource(world::RenderDist(world::START_RENDER_DIST))
         .init_resource::<touch::TouchState>()
         .init_resource::<touch::StickVis>()
         .insert_resource(ClearColor(Color::srgb(0.47, 0.68, 0.96)))
         .add_systems(PreStartup, (blocks::setup_atlas, save::init_world))
         .add_systems(
             Startup,
-            (player::spawn_player, sky::setup_sky, hud::spawn_hud),
+            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos),
         )
         .add_systems(
             Update,
@@ -59,6 +63,8 @@ fn main() {
             Update,
             (
                 player::update_particles,
+                player::animate_hand,
+                world::adapt_render_distance,
                 player::draw_selection,
                 sky::update_sky,
                 hud::update_hud,

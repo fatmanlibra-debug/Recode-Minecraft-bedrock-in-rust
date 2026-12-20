@@ -1,35 +1,38 @@
-//! Infinite voxel world: terrain generation, chunk streaming, meshing, raycasting.
+//! Infinite voxel world: terrain generation, async chunk streaming, meshing, raycasting.
 
 use std::collections::{HashMap, HashSet};
 
+use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::asset::RenderAssetUsages;
+use bevy::tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task};
 use noise::{NoiseFn, OpenSimplex};
 
-use crate::blocks::{hash2, Atlas, Block, Face, TILE_COUNT};
+use crate::blocks::{hash2, tile_uv, Atlas, Block, Face};
 use crate::player::Player;
 
 pub const CS: i32 = 16;
 pub const HEIGHT: i32 = 64;
 pub const SEA: i32 = 22;
 #[cfg(target_os = "android")]
-pub const RENDER_DIST: i32 = 4;
+pub const MAX_RENDER_DIST: i32 = 6;
 #[cfg(not(target_os = "android"))]
-pub const RENDER_DIST: i32 = 6;
-// Keep mobile frame times stable; desktop retains the faster streaming budget.
+pub const MAX_RENDER_DIST: i32 = 8;
 #[cfg(target_os = "android")]
-const GEN_BUDGET: usize = 2;
-#[cfg(target_os = "android")]
-const MESH_BUDGET: usize = 1;
+pub const START_RENDER_DIST: i32 = 4;
 #[cfg(not(target_os = "android"))]
-const GEN_BUDGET: usize = 3;
-#[cfg(not(target_os = "android"))]
-const MESH_BUDGET: usize = 2;
+pub const START_RENDER_DIST: i32 = 6;
+const MIN_RENDER_DIST: i32 = 2;
+const MAX_GEN_INFLIGHT: usize = 4;
+const MAX_MESH_INFLIGHT: usize = 4;
+const MAX_APPLY_PER_FRAME: usize = 2;
 
 fn idx(x: i32, y: i32, z: i32) -> usize {
     ((y * CS + z) * CS + x) as usize
 }
+
+#[derive(Resource)]
+pub struct RenderDist(pub i32);
 
 #[derive(Resource)]
 pub struct VoxelWorld {
@@ -45,8 +48,169 @@ pub struct DirtyChunks(pub HashSet<IVec2>);
 #[derive(Resource, Default)]
 pub struct LoadedChunks(pub HashMap<IVec2, Vec<Entity>>);
 
+type MeshPair = (Option<Mesh>, Option<Mesh>);
+
+#[derive(Resource, Default)]
+pub struct Streaming {
+    gen: HashMap<IVec2, Task<Vec<Block>>>,
+    mesh: HashMap<IVec2, Task<MeshPair>>,
+}
+
 pub fn chunk_of(p: IVec3) -> IVec2 {
     IVec2::new(p.x.div_euclid(CS), p.z.div_euclid(CS))
+}
+
+// ---------------------------------------------------------------- terrain
+
+#[derive(Clone, Copy, PartialEq)]
+enum Biome {
+    Plains,
+    Forest,
+    Desert,
+}
+
+fn biome_at(noise: &OpenSimplex, wx: i32, wz: i32) -> Biome {
+    let t = noise.get([wx as f64 * 0.004 + 300.0, wz as f64 * 0.004 + 300.0]);
+    let f = noise.get([wx as f64 * 0.006 - 700.0, wz as f64 * 0.006 + 120.0]);
+    if t > 0.45 {
+        Biome::Desert
+    } else if f > 0.25 {
+        Biome::Forest
+    } else {
+        Biome::Plains
+    }
+}
+
+pub fn column_height(noise: &OpenSimplex, wx: i32, wz: i32) -> i32 {
+    let x = wx as f64;
+    let z = wz as f64;
+    let n1 = noise.get([x * 0.008, z * 0.008]);
+    let n2 = noise.get([x * 0.03, z * 0.03]);
+    let n3 = noise.get([x * 0.11, z * 0.11]);
+    let m = noise.get([x * 0.012 + 100.0, z * 0.012 - 50.0]).max(0.0);
+    let h = 24.0 + n1 * 10.0 + n2 * 5.0 + n3 * 1.5 + m * m * 20.0;
+    (h.round() as i32).clamp(2, HEIGHT - 10)
+}
+
+fn tree_at(noise: &OpenSimplex, wx: i32, wz: i32, h: i32) -> Option<i32> {
+    if h <= SEA + 1 || h >= 42 {
+        return None;
+    }
+    let chance = match biome_at(noise, wx, wz) {
+        Biome::Desert => return None,
+        Biome::Forest => 0.035,
+        Biome::Plains => 0.007,
+    };
+    if hash2(wx, wz, 77) < chance {
+        Some(4 + (hash2(wx, wz, 78) * 3.0) as i32)
+    } else {
+        None
+    }
+}
+
+pub fn generate_chunk(
+    seed: u32,
+    c: IVec2,
+    edits: Option<HashMap<IVec3, Block>>,
+) -> Vec<Block> {
+    let noise = OpenSimplex::new(seed);
+    let mut blocks = vec![Block::Air; (CS * HEIGHT * CS) as usize];
+    let ox = c.x * CS;
+    let oz = c.y * CS;
+    for z in 0..CS {
+        for x in 0..CS {
+            let wx = ox + x;
+            let wz = oz + z;
+            let h = column_height(&noise, wx, wz);
+            let desert = biome_at(&noise, wx, wz) == Biome::Desert;
+            let sandy = h <= SEA + 1 || desert;
+            for y in 0..=h.max(SEA) {
+                let mut b = if y == 0 {
+                    Block::Bedrock
+                } else if y > h {
+                    Block::Water
+                } else if y == h {
+                    if sandy {
+                        Block::Sand
+                    } else if h >= 46 {
+                        Block::Snow
+                    } else {
+                        Block::Grass
+                    }
+                } else if y >= h - 3 {
+                    if sandy {
+                        Block::Sand
+                    } else {
+                        Block::Dirt
+                    }
+                } else if hash2(wx ^ (y << 9), wz, 901) < 0.010 {
+                    Block::Coal
+                } else if y < 30 && hash2(wx ^ (y << 9), wz + 5, 902) < 0.005 {
+                    Block::Iron
+                } else {
+                    Block::Stone
+                };
+                if y > 3 && y < h - 3 {
+                    let cave = noise.get([wx as f64 * 0.05, y as f64 * 0.07, wz as f64 * 0.05]);
+                    if cave > 0.62 {
+                        b = Block::Air;
+                    }
+                }
+                blocks[idx(x, y, z)] = b;
+            }
+        }
+    }
+    // Trees: scan a border so trees rooted in neighbouring chunks still overlap us.
+    for tz in -2..CS + 2 {
+        for tx in -2..CS + 2 {
+            let wx = ox + tx;
+            let wz = oz + tz;
+            let h = column_height(&noise, wx, wz);
+            let Some(th) = tree_at(&noise, wx, wz, h) else { continue; };
+            let top = h + th;
+            for y in h + 1..=top {
+                set_local(&mut blocks, tx, y, tz, Block::Log, true);
+            }
+            for dy in -2..=1 {
+                let r: i32 = if dy <= -1 { 2 } else { 1 };
+                for dx in -r..=r {
+                    for dz in -r..=r {
+                        if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
+                            continue;
+                        }
+                        if dy == 1 && dx.abs() + dz.abs() > 1 {
+                            continue;
+                        }
+                        if dx == 0 && dz == 0 && dy <= 0 {
+                            continue;
+                        }
+                        set_local(&mut blocks, tx + dx, top + dy, tz + dz, Block::Leaves, false);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(edits) = edits {
+        for (p, b) in edits {
+            let lx = p.x.rem_euclid(CS);
+            let lz = p.z.rem_euclid(CS);
+            if p.y >= 0 && p.y < HEIGHT {
+                blocks[idx(lx, p.y, lz)] = b;
+            }
+        }
+    }
+    blocks
+}
+
+fn set_local(blocks: &mut [Block], x: i32, y: i32, z: i32, b: Block, overwrite_leaves: bool) {
+    if x < 0 || x >= CS || z < 0 || z >= CS || y < 0 || y >= HEIGHT {
+        return;
+    }
+    let i = idx(x, y, z);
+    let cur = blocks[i];
+    if cur == Block::Air || (overwrite_leaves && cur == Block::Leaves) {
+        blocks[i] = b;
+    }
 }
 
 impl VoxelWorld {
@@ -64,118 +228,15 @@ impl VoxelWorld {
     }
 
     pub fn column_height(&self, wx: i32, wz: i32) -> i32 {
-        let x = wx as f64;
-        let z = wz as f64;
-        let n1 = self.noise.get([x * 0.008, z * 0.008]);
-        let n2 = self.noise.get([x * 0.03, z * 0.03]);
-        let n3 = self.noise.get([x * 0.11, z * 0.11]);
-        let m = self.noise.get([x * 0.012 + 100.0, z * 0.012 - 50.0]).max(0.0);
-        let h = 24.0 + n1 * 10.0 + n2 * 5.0 + n3 * 1.5 + m * m * 20.0;
-        (h.round() as i32).clamp(2, HEIGHT - 10)
+        column_height(&self.noise, wx, wz)
     }
 
-    fn tree_at(&self, wx: i32, wz: i32, h: i32) -> Option<i32> {
-        if h <= SEA + 1 || h >= 42 {
-            return None;
-        }
-        if hash2(wx, wz, 77) < 0.012 {
-            Some(4 + (hash2(wx, wz, 78) * 3.0) as i32)
-        } else {
-            None
-        }
-    }
-
+    /// Synchronous generation, only used for the few chunks around the spawn point.
     pub fn ensure_chunk(&mut self, c: IVec2) {
         if !self.chunks.contains_key(&c) {
-            let data = self.generate(c);
+            let data = generate_chunk(self.seed, c, self.edits.get(&c).cloned());
             self.chunks.insert(c, data);
         }
-    }
-
-    fn generate(&self, c: IVec2) -> Vec<Block> {
-        let mut blocks = vec![Block::Air; (CS * HEIGHT * CS) as usize];
-        let ox = c.x * CS;
-        let oz = c.y * CS;
-        for z in 0..CS {
-            for x in 0..CS {
-                let wx = ox + x;
-                let wz = oz + z;
-                let h = self.column_height(wx, wz);
-                for y in 0..=h.max(SEA) {
-                    let b = if y == 0 {
-                        Block::Bedrock
-                    } else if y > h {
-                        Block::Water
-                    } else if y == h {
-                        if h <= SEA + 1 {
-                            Block::Sand
-                        } else if h >= 46 {
-                            Block::Snow
-                        } else {
-                            Block::Grass
-                        }
-                    } else if y >= h - 3 {
-                        if h <= SEA + 1 {
-                            Block::Sand
-                        } else {
-                            Block::Dirt
-                        }
-                    } else {
-                        Block::Stone
-                    };
-                    let mut b = b;
-                    if y > 3 && y < h - 3 {
-                        let cave = self
-                            .noise
-                            .get([wx as f64 * 0.05, y as f64 * 0.07, wz as f64 * 0.05]);
-                        if cave > 0.62 {
-                            b = Block::Air;
-                        }
-                    }
-                    blocks[idx(x, y, z)] = b;
-                }
-            }
-        }
-        // Trees: scan a border so trees rooted in neighbouring chunks still overlap us.
-        for tz in -2..CS + 2 {
-            for tx in -2..CS + 2 {
-                let wx = ox + tx;
-                let wz = oz + tz;
-                let h = self.column_height(wx, wz);
-                let Some(th) = self.tree_at(wx, wz, h) else { continue; };
-                let top = h + th;
-                for y in h + 1..=top {
-                    set_local(&mut blocks, tx, y, tz, Block::Log, true);
-                }
-                for dy in -2..=1 {
-                    let r: i32 = if dy <= -1 { 2 } else { 1 };
-                    for dx in -r..=r {
-                        for dz in -r..=r {
-                            if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
-                                continue;
-                            }
-                            if dy == 1 && dx.abs() + dz.abs() > 1 {
-                                continue;
-                            }
-                            if dx == 0 && dz == 0 && dy <= 0 {
-                                continue;
-                            }
-                            set_local(&mut blocks, tx + dx, top + dy, tz + dz, Block::Leaves, false);
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(edits) = self.edits.get(&c) {
-            for (p, b) in edits {
-                let lx = p.x.rem_euclid(CS);
-                let lz = p.z.rem_euclid(CS);
-                if p.y >= 0 && p.y < HEIGHT {
-                    blocks[idx(lx, p.y, lz)] = *b;
-                }
-            }
-        }
-        blocks
     }
 
     pub fn get(&self, p: IVec3) -> Block {
@@ -217,16 +278,16 @@ impl VoxelWorld {
         chunk[idx(lx, p.y, lz)] = b;
         self.edits.entry(c).or_default().insert(p, b);
         let mut dirty = vec![c];
-        if lx == 0 {
+        if lx <= 1 {
             dirty.push(c + IVec2::new(-1, 0));
         }
-        if lx == CS - 1 {
+        if lx >= CS - 2 {
             dirty.push(c + IVec2::new(1, 0));
         }
-        if lz == 0 {
+        if lz <= 1 {
             dirty.push(c + IVec2::new(0, -1));
         }
-        if lz == CS - 1 {
+        if lz >= CS - 2 {
             dirty.push(c + IVec2::new(0, 1));
         }
         dirty
@@ -254,30 +315,24 @@ impl VoxelWorld {
     }
 }
 
-fn set_local(blocks: &mut [Block], x: i32, y: i32, z: i32, b: Block, overwrite_leaves: bool) {
-    if x < 0 || x >= CS || z < 0 || z >= CS || y < 0 || y >= HEIGHT {
-        return;
-    }
-    let i = idx(x, y, z);
-    let cur = blocks[i];
-    if cur == Block::Air || (overwrite_leaves && cur == Block::Leaves) {
-        blocks[i] = b;
-    }
-}
-
 // ---------------------------------------------------------------- meshing
 
 const PAD: i32 = 2;
 const PX: usize = (CS + PAD * 2) as usize;
 const PY: usize = (HEIGHT + PAD * 2) as usize;
 
-struct Padded {
+/// A chunk plus a 2-block border copied from its neighbours, so meshing needs no world access
+/// and can run on a worker thread.
+pub struct Padded {
     d: Vec<Block>,
+    /// Highest solid block of each column (-1 if none); drives skylight.
+    top: Vec<i32>,
 }
 
 impl Padded {
-    fn build(world: &VoxelWorld, c: IVec2) -> Self {
+    pub fn build(world: &VoxelWorld, c: IVec2) -> Self {
         let mut d = vec![Block::Air; PX * PY * PX];
+        let mut top = vec![-1i32; PX * PX];
         for pz in 0..PX {
             for px in 0..PX {
                 let wx = c.x * CS + px as i32 - PAD;
@@ -286,8 +341,14 @@ impl Padded {
                 let lx = wx.rem_euclid(CS);
                 let lz = wz.rem_euclid(CS);
                 if let Some(chunk) = world.chunks.get(&cc) {
-                    for y in 0..HEIGHT {
-                        d[Self::i(px, (y + PAD) as usize, pz)] = chunk[idx(lx, y, lz)];
+                    let mut found = false;
+                    for y in (0..HEIGHT).rev() {
+                        let b = chunk[idx(lx, y, lz)];
+                        d[Self::i(px, (y + PAD) as usize, pz)] = b;
+                        if !found && b.is_solid() {
+                            top[pz * PX + px] = y;
+                            found = true;
+                        }
                     }
                 }
                 for y in 0..PAD as usize {
@@ -295,7 +356,7 @@ impl Padded {
                 }
             }
         }
-        Self { d }
+        Self { d, top }
     }
 
     fn i(x: usize, y: usize, z: usize) -> usize {
@@ -308,6 +369,21 @@ impl Padded {
             return Block::Air;
         }
         self.d[Self::i(px as usize, py as usize, pz as usize)]
+    }
+
+    /// Fake skylight: full brightness above the highest solid block, fading with depth under cover.
+    fn sky(&self, x: i32, y: i32, z: i32) -> f32 {
+        let (px, pz) = (x + PAD, z + PAD);
+        if px < 0 || pz < 0 || px >= PX as i32 || pz >= PX as i32 {
+            return 1.0;
+        }
+        let top = self.top[pz as usize * PX + px as usize];
+        if y > top {
+            1.0
+        } else {
+            let depth = (top - y + 1) as i32;
+            0.12 + 0.88 * 0.82f32.powi(depth)
+        }
     }
 }
 
@@ -354,14 +430,23 @@ const FACES: [([i32; 3], [i32; 3], [i32; 3], Face, f32); 6] = [
     ([0, 0, -1], [0, 1, 0], [1, 0, 0], Face::Side, 0.65),
 ];
 const CORNERS: [(i32, i32); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
-const AO_LEVELS: [f32; 4] = [0.45, 0.65, 0.82, 1.0];
+const AO_LEVELS: [f32; 4] = [0.55, 0.72, 0.87, 1.0];
 
-pub fn mesh_chunk(world: &VoxelWorld, c: IVec2) -> (Option<Mesh>, Option<Mesh>) {
-    let pad = Padded::build(world, c);
+fn face_uv(face: Face, u: &[i32; 3], cu: i32, cv: i32) -> (f32, f32) {
+    if face == Face::Side {
+        if u[1] == 1 {
+            (cv as f32, 1.0 - cu as f32)
+        } else {
+            (cu as f32, 1.0 - cv as f32)
+        }
+    } else {
+        (cu as f32, cv as f32)
+    }
+}
+
+pub fn mesh_padded(pad: &Padded) -> MeshPair {
     let mut solid = Buf::new();
     let mut water = Buf::new();
-    let n_tiles = TILE_COUNT as f32;
-    let eps = 0.02;
 
     for y in 0..HEIGHT {
         for z in 0..CS {
@@ -378,8 +463,10 @@ pub fn mesh_chunk(world: &VoxelWorld, c: IVec2) -> (Option<Mesh>, Option<Mesh>) 
                         continue;
                     }
                     let buf = if is_water { &mut water } else { &mut solid };
-                    let tile = b.tile(*face) as f32;
+                    let tile = b.tile(*face);
                     let base = buf.pos.len() as u32;
+                    let (ax, ay, az) = (x + n[0], y + n[1], z + n[2]);
+                    let sky = pad.sky(ax, ay, az);
                     let mut aos = [1.0f32; 4];
                     for (k, (cu, cv)) in CORNERS.iter().enumerate() {
                         let mut p = [0.0f32; 3];
@@ -396,7 +483,6 @@ pub fn mesh_chunk(world: &VoxelWorld, c: IVec2) -> (Option<Mesh>, Option<Mesh>) 
                             p[1] -= 0.125;
                         }
                         if !is_water {
-                            let (ax, ay, az) = (x + n[0], y + n[1], z + n[2]);
                             let su = if *cu == 1 { 1 } else { -1 };
                             let sv = if *cv == 1 { 1 } else { -1 };
                             let s1 = pad
@@ -419,21 +505,11 @@ pub fn mesh_chunk(world: &VoxelWorld, c: IVec2) -> (Option<Mesh>, Option<Mesh>) 
                             };
                             aos[k] = AO_LEVELS[level];
                         }
-                        let (tx, ty) = if *face == Face::Side {
-                            if u[1] == 1 {
-                                (*cv as f32, 1.0 - *cu as f32)
-                            } else {
-                                (*cu as f32, 1.0 - *cv as f32)
-                            }
-                        } else {
-                            (*cu as f32, *cv as f32)
-                        };
-                        let fu = eps + tx * (1.0 - 2.0 * eps);
-                        let fv = eps + ty * (1.0 - 2.0 * eps);
+                        let (tx, ty) = face_uv(*face, u, *cu, *cv);
                         buf.pos.push(p);
                         buf.nor.push([n[0] as f32, n[1] as f32, n[2] as f32]);
-                        buf.uv.push([(tile + fu) / n_tiles, fv]);
-                        let l = shade * aos[k];
+                        buf.uv.push(tile_uv(tile, tx, ty));
+                        let l = shade * aos[k] * sky;
                         buf.col.push([l, l, l, 1.0]);
                     }
                     if aos[0] + aos[2] > aos[1] + aos[3] {
@@ -448,6 +524,29 @@ pub fn mesh_chunk(world: &VoxelWorld, c: IVec2) -> (Option<Mesh>, Option<Mesh>) 
         }
     }
     (solid.into_mesh(), water.into_mesh())
+}
+
+/// A unit cube centred on the origin with the block's textures, for the held item.
+pub fn block_cube_mesh(block: Block) -> Mesh {
+    let mut buf = Buf::new();
+    for (n, u, v, face, shade) in FACES.iter() {
+        let tile = block.tile(*face);
+        let base = buf.pos.len() as u32;
+        for (cu, cv) in CORNERS.iter() {
+            let mut p = [0.0f32; 3];
+            for a in 0..3 {
+                p[a] = (n[a].max(0) + cu * u[a] + cv * v[a]) as f32 - 0.5;
+            }
+            let (tx, ty) = face_uv(*face, u, *cu, *cv);
+            buf.pos.push(p);
+            buf.nor.push([n[0] as f32, n[1] as f32, n[2] as f32]);
+            buf.uv.push(tile_uv(tile, tx, ty));
+            buf.col.push([*shade, *shade, *shade, 1.0]);
+        }
+        buf.idx
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    buf.into_mesh().expect("cube has faces")
 }
 
 // ---------------------------------------------------------------- raycast
@@ -503,14 +602,14 @@ pub fn raycast(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32) -> Op
 #[derive(Component)]
 pub struct ChunkTag;
 
-fn spawn_chunk(
+fn spawn_chunk_entities(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     atlas: &Atlas,
-    world: &VoxelWorld,
     c: IVec2,
+    result: MeshPair,
 ) -> Vec<Entity> {
-    let (solid, water) = mesh_chunk(world, c);
+    let (solid, water) = result;
     let tf = Transform::from_xyz((c.x * CS) as f32, 0.0, (c.y * CS) as f32);
     let mut ents = Vec::new();
     if let Some(m) = solid {
@@ -534,6 +633,13 @@ fn neighbours_ready(world: &VoxelWorld, c: IVec2) -> bool {
     (-1..=1).all(|dx| (-1..=1).all(|dz| world.chunks.contains_key(&(c + IVec2::new(dx, dz)))))
 }
 
+fn request_mesh(world: &VoxelWorld, streaming: &mut Streaming, c: IVec2) {
+    let pad = Padded::build(world, c);
+    let task = AsyncComputeTaskPool::get().spawn(async move { mesh_padded(&pad) });
+    // Replacing an in-flight task cancels the stale one.
+    streaming.mesh.insert(c, task);
+}
+
 pub fn stream_chunks(
     mut commands: Commands,
     mut world: ResMut<VoxelWorld>,
@@ -541,6 +647,8 @@ pub fn stream_chunks(
     atlas: Res<Atlas>,
     mut loaded: ResMut<LoadedChunks>,
     mut dirty: ResMut<DirtyChunks>,
+    mut st: ResMut<Streaming>,
+    dist: Res<RenderDist>,
     player: Query<&Transform, With<Player>>,
 ) {
     let Ok(pt) = player.get_single() else { return; };
@@ -548,55 +656,97 @@ pub fn stream_chunks(
         (pt.translation.x.floor() as i32).div_euclid(CS),
         (pt.translation.z.floor() as i32).div_euclid(CS),
     );
-    let r = RENDER_DIST;
+    let r = dist.0;
+    let pool = AsyncComputeTaskPool::get();
 
-    // 1. Generate terrain data one ring beyond what we draw.
-    let mut want = Vec::new();
-    for dx in -(r + 1)..=(r + 1) {
-        for dz in -(r + 1)..=(r + 1) {
-            let c = pc + IVec2::new(dx, dz);
-            if !world.chunks.contains_key(&c) {
-                want.push(c);
-            }
+    // 1. Collect finished terrain generation.
+    let keys: Vec<IVec2> = st.gen.keys().cloned().collect();
+    for c in keys {
+        let done = st.gen.get_mut(&c).and_then(|t| block_on(future::poll_once(t)));
+        if let Some(data) = done {
+            st.gen.remove(&c);
+            world.chunks.insert(c, data);
         }
     }
-    want.sort_by_key(|c| (*c - pc).length_squared());
-    for c in want.into_iter().take(GEN_BUDGET) {
-        world.ensure_chunk(c);
+
+    // 2. Start generating missing terrain one ring beyond what we draw, nearest first.
+    if st.gen.len() < MAX_GEN_INFLIGHT {
+        let mut want = Vec::new();
+        for dx in -(r + 1)..=(r + 1) {
+            for dz in -(r + 1)..=(r + 1) {
+                let c = pc + IVec2::new(dx, dz);
+                if !world.chunks.contains_key(&c) && !st.gen.contains_key(&c) {
+                    want.push(c);
+                }
+            }
+        }
+        want.sort_by_key(|c| (*c - pc).length_squared());
+        for c in want {
+            if st.gen.len() >= MAX_GEN_INFLIGHT {
+                break;
+            }
+            let seed = world.seed;
+            let edits = world.edits.get(&c).cloned();
+            let task = pool.spawn(async move { generate_chunk(seed, c, edits) });
+            st.gen.insert(c, task);
+        }
     }
 
-    // 2. Remesh chunks touched by edits.
+    // 3. Edited chunks get a fresh mesh; the old one stays visible until it is ready.
     let dirty_list: Vec<IVec2> = dirty.0.drain().collect();
     for c in dirty_list {
+        if loaded.0.contains_key(&c) && neighbours_ready(&world, c) {
+            request_mesh(&world, &mut st, c);
+        }
+    }
+
+    // 4. Start meshing newly available chunks, nearest first.
+    if st.mesh.len() < MAX_MESH_INFLIGHT {
+        let mut todo = Vec::new();
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx * dx + dz * dz > r * r + r {
+                    continue;
+                }
+                let c = pc + IVec2::new(dx, dz);
+                if !loaded.0.contains_key(&c) && !st.mesh.contains_key(&c) && neighbours_ready(&world, c) {
+                    todo.push(c);
+                }
+            }
+        }
+        todo.sort_by_key(|c| (*c - pc).length_squared());
+        for c in todo {
+            if st.mesh.len() >= MAX_MESH_INFLIGHT {
+                break;
+            }
+            request_mesh(&world, &mut st, c);
+        }
+    }
+
+    // 5. Apply finished meshes (a couple per frame keeps uploads smooth).
+    let keys: Vec<IVec2> = st.mesh.keys().cloned().collect();
+    let mut applied = 0;
+    for c in keys {
+        if applied >= MAX_APPLY_PER_FRAME {
+            break;
+        }
+        let done = st.mesh.get_mut(&c).and_then(|t| block_on(future::poll_once(t)));
+        let Some(result) = done else { continue; };
+        st.mesh.remove(&c);
+        applied += 1;
+        if (c - pc).length_squared() > (r + 2) * (r + 2) {
+            continue;
+        }
         if let Some(old) = loaded.0.remove(&c) {
             for e in old {
                 commands.entity(e).despawn();
             }
-            let ents = spawn_chunk(&mut commands, &mut meshes, &atlas, &world, c);
-            loaded.0.insert(c, ents);
         }
-    }
-
-    // 3. Mesh newly available chunks, nearest first.
-    let mut todo = Vec::new();
-    for dx in -r..=r {
-        for dz in -r..=r {
-            if dx * dx + dz * dz > r * r + r {
-                continue;
-            }
-            let c = pc + IVec2::new(dx, dz);
-            if !loaded.0.contains_key(&c) && neighbours_ready(&world, c) {
-                todo.push(c);
-            }
-        }
-    }
-    todo.sort_by_key(|c| (*c - pc).length_squared());
-    for c in todo.into_iter().take(MESH_BUDGET) {
-        let ents = spawn_chunk(&mut commands, &mut meshes, &atlas, &world, c);
+        let ents = spawn_chunk_entities(&mut commands, &mut meshes, &atlas, c, result);
         loaded.0.insert(c, ents);
     }
 
-    // 4. Unload far chunks.
+    // 6. Unload far chunks and free their data to keep memory bounded.
     let far: Vec<IVec2> = loaded
         .0
         .keys()
@@ -609,5 +759,37 @@ pub fn stream_chunks(
                 commands.entity(e).despawn();
             }
         }
+        st.mesh.remove(&c);
+    }
+    let stale: Vec<IVec2> = world
+        .chunks
+        .keys()
+        .filter(|c| (**c - pc).length_squared() > (r + 4) * (r + 4))
+        .cloned()
+        .collect();
+    for c in stale {
+        world.chunks.remove(&c);
+    }
+}
+
+/// Lowers or raises the view distance to keep the frame rate smooth on slower phones.
+pub fn adapt_render_distance(
+    time: Res<Time>,
+    mut dist: ResMut<RenderDist>,
+    mut state: Local<(f32, f32, f32)>,
+) {
+    let dt = time.delta_secs().max(0.0001);
+    // state: (smoothed fps, seconds since last change, seconds accumulated)
+    state.0 = if state.0 == 0.0 { 1.0 / dt } else { state.0 * 0.97 + (1.0 / dt) * 0.03 };
+    state.1 += dt;
+    if state.1 < 4.0 || time.elapsed_secs() < 8.0 {
+        return;
+    }
+    if state.0 < 32.0 && dist.0 > MIN_RENDER_DIST {
+        dist.0 -= 1;
+        state.1 = 0.0;
+    } else if state.0 > 57.0 && state.1 > 12.0 && dist.0 < MAX_RENDER_DIST {
+        dist.0 += 1;
+        state.1 = 0.0;
     }
 }

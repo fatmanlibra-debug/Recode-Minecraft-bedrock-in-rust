@@ -1,21 +1,24 @@
-//! Day/night cycle, sun and moon, fog, clouds and underwater tint.
+//! Day/night cycle, sun and moon, stars, fog, clouds and underwater tint.
+//!
+//! Terrain is unlit with shading baked into vertex colours (like Minecraft), so the time of day
+//! is expressed as a tint on the block materials rather than by moving a light around. That keeps
+//! lighting perfectly stable and is also cheaper on mobile GPUs.
 
 use std::f32::consts::TAU;
 
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::asset::RenderAssetUsages;
 
-use crate::blocks::{hash2, Block};
-use crate::player::Player;
-use crate::world::{VoxelWorld, RENDER_DIST};
+use crate::blocks::{hash2, Atlas, Block};
+use crate::player::{Player, Underwater};
+use crate::world::{RenderDist, VoxelWorld};
 
 pub const DAY_LENGTH: f32 = 1200.0;
 
 #[derive(Resource)]
 pub struct TimeOfDay(pub f32);
-
-#[derive(Component)]
-pub struct SunLight;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum SkyBody {
@@ -28,9 +31,50 @@ pub struct Cloud {
     speed: f32,
 }
 
+#[derive(Component)]
+pub struct Stars;
+
+#[derive(Resource)]
+pub struct StarMat(Handle<StandardMaterial>);
+
+#[derive(Resource)]
+pub struct CloudMat(Handle<StandardMaterial>);
+
 fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+fn star_mesh() -> Mesh {
+    let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    let radius = 480.0;
+    for i in 0..220 {
+        // Uniform direction on the sphere.
+        let z = hash2(i, 1, 31) * 2.0 - 1.0;
+        let a = hash2(i, 2, 31) * TAU;
+        let r = (1.0 - z * z).sqrt();
+        let dir = Vec3::new(r * a.cos(), z, r * a.sin());
+        let up = if dir.y.abs() > 0.9 { Vec3::X } else { Vec3::Y };
+        let t = dir.cross(up).normalize();
+        let b = dir.cross(t).normalize();
+        let size = 1.2 + hash2(i, 3, 31) * 1.6;
+        let c = dir * radius;
+        let base = pos.len() as u32;
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let p = c + t * sx * size + b * sy * size;
+            pos.push(p.to_array());
+        }
+        idx.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        idx.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+    }
+    let n = pos.len();
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
+    mesh.insert_indices(Indices::U32(idx));
+    mesh
 }
 
 pub fn setup_sky(
@@ -38,16 +82,6 @@ pub fn setup_sky(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 7_800.0,
-            shadows_enabled: false,
-            ..default()
-        },
-        Transform::default().looking_to(Vec3::NEG_Y, Vec3::Z),
-        SunLight,
-    ));
-
     let quad = meshes.add(Cuboid::new(40.0, 40.0, 1.0));
     let sun_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.95, 0.6),
@@ -63,6 +97,23 @@ pub fn setup_sky(
     });
     commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(sun_mat), Transform::default(), SkyBody::Sun));
     commands.spawn((Mesh3d(quad), MeshMaterial3d(moon_mat), Transform::default(), SkyBody::Moon));
+
+    let star_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 1.0, 1.0, 0.0),
+        unlit: true,
+        fog_enabled: false,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(star_mesh())),
+        MeshMaterial3d(star_mat.clone()),
+        Transform::default(),
+        Visibility::Hidden,
+        Stars,
+    ));
+    commands.insert_resource(StarMat(star_mat));
 
     let cloud_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.92, 0.95, 1.0),
@@ -82,25 +133,29 @@ pub fn setup_sky(
             Cloud { speed: 0.35 + hash2(i, 5, 7) * 0.45 },
         ));
     }
+    commands.insert_resource(CloudMat(cloud_mat));
 }
 
 pub fn update_sky(
     time: Res<Time>,
     mut tod: ResMut<TimeOfDay>,
     world: Res<VoxelWorld>,
+    dist: Res<RenderDist>,
+    atlas: Res<Atlas>,
+    star_mat: Res<StarMat>,
+    cloud_mat: Res<CloudMat>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut clear: ResMut<ClearColor>,
-    mut ambient: ResMut<AmbientLight>,
+    mut underwater_res: ResMut<Underwater>,
     mut fog: Query<&mut DistanceFog>,
     player: Query<&Transform, With<Player>>,
-    mut sun: Query<(&mut Transform, &mut DirectionalLight), (With<SunLight>, Without<Player>)>,
-    mut bodies: Query<
-        (&mut Transform, &mut Visibility, &SkyBody),
-        (Without<Player>, Without<SunLight>),
-    >,
+    mut bodies: Query<(&mut Transform, &mut Visibility, &SkyBody), Without<Player>>,
+    mut stars: Query<(&mut Transform, &mut Visibility), (With<Stars>, Without<Player>, Without<SkyBody>)>,
     mut clouds: Query<
         (&mut Transform, &Cloud),
-        (Without<Player>, Without<SunLight>, Without<SkyBody>),
+        (Without<Player>, Without<SkyBody>, Without<Stars>),
     >,
+    mut last_tint: Local<Vec4>,
 ) {
     let dt = time.delta_secs();
     tod.0 = (tod.0 + dt / DAY_LENGTH).fract();
@@ -111,6 +166,7 @@ pub fn update_sky(
     let sun_dir = Vec3::new(a.cos() * 0.85, elev, 0.35).normalize();
     let day = smooth(-0.08, 0.22, elev);
     let dusk = (1.0 - elev.abs() / 0.28).clamp(0.0, 1.0);
+    let night = 1.0 - day;
 
     let day_col = Vec3::new(0.50, 0.70, 0.92);
     let night_col = Vec3::new(0.025, 0.035, 0.075);
@@ -118,18 +174,20 @@ pub fn update_sky(
     let mut sky = night_col.lerp(day_col, day);
     sky = sky.lerp(dusk_col, dusk * 0.6);
 
-    // Underwater: short, blue fog.
     let head = IVec3::new(
         pt.translation.x.floor() as i32,
         pt.translation.y.floor() as i32,
         pt.translation.z.floor() as i32,
     );
     let underwater = world.get(head) == Block::Water;
-    let end = (RENDER_DIST * 16) as f32;
+    if underwater_res.0 != underwater {
+        underwater_res.0 = underwater;
+    }
+    let end = (dist.0 * 16) as f32;
     let (fog_col, start, far) = if underwater {
-        (Vec3::new(0.08, 0.22, 0.45) * (0.3 + 0.7 * day), 0.5, 20.0)
+        (Vec3::new(0.08, 0.22, 0.45) * (0.3 + 0.7 * day), 0.5, 22.0)
     } else {
-        (sky, end * 0.55, end - 4.0)
+        (sky, end * 0.5, end - 4.0)
     };
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);
     clear.0 = fog_color;
@@ -138,18 +196,31 @@ pub fn update_sky(
         f.falloff = FogFalloff::Linear { start, end: far };
     }
 
-    let light_dir = if elev >= 0.0 { sun_dir } else { -sun_dir };
-    for (mut tf, mut light) in &mut sun {
-        *tf = Transform::default().looking_to(-light_dir, Vec3::Y);
-        light.illuminance = 550.0 + 7_250.0 * day;
-        let warm = Vec3::new(1.0, 0.96, 0.88);
-        let cool = Vec3::new(0.6, 0.7, 1.0);
-        let c = cool.lerp(warm, day);
-        light.color = Color::srgb(c.x, c.y, c.z);
+    // Global block tint: bright by day, warm at sunset, dim and blue at night.
+    let night_tint = Vec3::new(0.20, 0.24, 0.40);
+    let dusk_tint = Vec3::new(1.0, 0.80, 0.66);
+    let mut tint = night_tint.lerp(Vec3::ONE, day);
+    tint = tint.lerp(tint * dusk_tint, dusk * 0.6);
+    if underwater {
+        tint *= Vec3::new(0.6, 0.8, 1.0);
     }
-    let amb = Vec3::new(0.25, 0.30, 0.42).lerp(Vec3::new(0.78, 0.82, 0.88), day);
-    ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 25.0 + 265.0 * day;
+    let new_tint = tint.extend(0.0);
+    if (new_tint - *last_tint).abs().max_element() > 0.004 {
+        *last_tint = new_tint;
+        if let Some(m) = materials.get_mut(&atlas.solid) {
+            m.base_color = Color::srgb(tint.x, tint.y, tint.z);
+        }
+        if let Some(m) = materials.get_mut(&atlas.water) {
+            m.base_color = Color::srgba(tint.x, tint.y, tint.z, 0.72);
+        }
+        if let Some(m) = materials.get_mut(&cloud_mat.0) {
+            let c = Vec3::new(0.92, 0.95, 1.0) * (0.22 + 0.78 * day);
+            m.base_color = Color::srgb(c.x, c.y, c.z);
+        }
+        if let Some(m) = materials.get_mut(&star_mat.0) {
+            m.base_color = Color::srgba(1.0, 1.0, 1.0, (night * 1.4 - 0.4).clamp(0.0, 1.0));
+        }
+    }
 
     for (mut tf, mut vis, body) in &mut bodies {
         let dir = if *body == SkyBody::Sun { sun_dir } else { -sun_dir };
@@ -157,6 +228,11 @@ pub fn update_sky(
         tf.look_at(pt.translation, Vec3::Y);
         let up = if *body == SkyBody::Sun { elev > -0.15 } else { elev < 0.15 };
         *vis = if up { Visibility::Inherited } else { Visibility::Hidden };
+    }
+    for (mut tf, mut vis) in &mut stars {
+        tf.translation = pt.translation;
+        tf.rotation = Quat::from_rotation_z(a);
+        *vis = if night > 0.45 { Visibility::Inherited } else { Visibility::Hidden };
     }
 
     for (mut tf, cloud) in &mut clouds {

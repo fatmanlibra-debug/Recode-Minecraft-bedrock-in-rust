@@ -14,7 +14,24 @@ name = "bedrock-rust-engine"
 path = "src/main.rs"
 
 [dependencies]
-bevy = { version = "0.15", features = ["android-game-activity"] }
+bevy = { version = "0.15", default-features = false, features = [
+    "android-game-activity",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_gizmos",
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_window",
+    "bevy_winit",
+    "default_font",
+    "multi_threaded",
+    "png",
+    "x11",
+] }
 noise = "0.9"
 rhai = { version = "1.20", features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
