@@ -139,7 +139,9 @@ fn mobile_touch_controls(
     time: Res<Time>,
     touches: Res<Touches>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut player: Query<&mut Transform, With<Player>>,
+    // The player camera is never a placed block. Mark the query as disjoint
+    // from `placed_query` so Bevy can safely validate both Transform accesses.
+    mut player: Query<&mut Transform, (With<Player>, Without<PlacedBlock>)>,
     mut commands: Commands,
     assets: Res<BlockAssets>,
     mut world: ResMut<PlacedBlocks>,
