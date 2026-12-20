@@ -89,10 +89,14 @@ jobs:
           if-no-files-found: error
 
   smoke-test:
-    name: Emulator smoke test
+    name: Emulator smoke test (API ${{ matrix.api-level }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 31
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 37]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -112,7 +116,7 @@ jobs:
       - name: Launch app in emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
@@ -123,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-test-output
+          name: smoke-test-output-api-${{ matrix.api-level }}
           path: |
             smoke-screenshot.png
             smoke-logcat.txt
