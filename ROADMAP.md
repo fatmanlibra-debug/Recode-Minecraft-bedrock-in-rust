@@ -1,105 +1,97 @@
 # Voxelwild — Development Roadmap
 
-**North star:** an original, cross-platform voxel sandbox with the creative freedom, systemic depth, and sense of discovery associated with the modern block-sandbox genre. We will build toward that breadth in a technically sound order, rather than adding disconnected features or claiming parity before it exists.
+**Goal:** an original voxel sandbox with deep building, exploration, survival and creator tools, targeting Android first and Windows/Linux desktop builds next.
 
-This roadmap is intentionally outcome-based. A milestone is complete only when its acceptance checks pass on supported platforms. Dates are not promised until build and device-testing capacity is known.
+This roadmap is a planning estimate dated December 2026. Dates are targets, not promises. A milestone only counts as complete when the relevant build, launch, gameplay and save checks pass. If work slips, stability takes priority over a calendar date.
 
-## Development principles
+## Current baseline — 0.5.0 prototype
 
-- **Playable first:** every major system should improve an actual playable loop.
-- **Mobile is a first-class platform:** touch controls, memory, heat, battery, and frame pacing are design constraints, not afterthoughts.
-- **Stable worlds:** saves must survive updates, world edits must not disappear, and new world formats need migrations and backups.
-- **Consistent content data:** blocks, items, tools, recipes, entities, and loot should be data-driven.
-- **Creator freedom:** expose documented, permission-scoped modding interfaces; do not run untrusted scripts with unrestricted filesystem or network access.
-- **Original identity:** all code, art, sounds, names, and world content are original or appropriately licensed.
+Present in the source:
+- Rust + Bevy 0.15 application.
+- Procedural plains, forest and desert terrain.
+- 16×16 horizontal chunks, 64-block vertical range, asynchronous generation/meshing work.
+- Grass, dirt, stone, cobblestone, sand, logs, leaves, planks, bricks, water, bedrock, snow, coal and iron.
+- Basic first-person movement, flying, block placement and breaking.
+- Android touch controls and a nine-slot hotbar.
+- Local persistence for player-made block edits.
+- Rhai startup scripts and initial block metadata registration.
+- Android ARM64 packaging and emulator launch smoke tests.
 
-## Milestone sequence
+Not yet complete: a full inventory/crafting/survival loop, creatures, multiplayer, production-ready mod API, universal Bedrock pack support, published Linux build, published Windows build, and physical-device validation across a device matrix.
 
-### 0 — Reliable foundation
-- [ ] Fix Android package identity, launch and smoke-test consistency.
-- [ ] Publish reproducible Android builds and Windows/Linux build checks.
-- [ ] Establish crash logs, build metadata, and automated regression tests.
-- [ ] Measure frame time, memory, chunk generation time, and APK size.
-- [ ] Verify install, launch, background/resume, and save behavior on a physical Android phone.
+## Target timeline
 
-**Exit check:** clean builds and repeatable launch/save smoke tests; no release is published if a required check fails.
+### January–February 2027 — Foundation and Android stability
+- Fix hotbar, water and remaining rendering instability.
+- Improve frame pacing, chunk streaming and memory behavior.
+- Validate Android install, launch, background/resume and save/load on physical devices.
+- Add reproducible Linux and Windows CI compile checks.
+- Add build metadata and regression tests.
 
-### 1 — World and rendering
-- [ ] Deterministic world seeds and versioned generation.
-- [ ] Expand terrain: mountains, beaches, rivers, lakes, caves, and varied coastlines.
-- [ ] Improve chunk meshing, face culling, ambient occlusion, lighting, and material consistency.
-- [ ] Add view-distance controls, occlusion/frustum culling, mesh budgets, and memory limits.
-- [ ] Add weather and a smooth day/night cycle with low-flicker visual effects.
+**Exit criteria:** repeatable Android launch/save tests; desktop compile checks on both operating systems; known issues documented.
 
-**Exit check:** same seed produces the same terrain; chunk boundaries remain watertight; stable frame pacing under a defined mobile test scene.
+### March–April 2027 — Linux development build
+- Produce a native Linux package.
+- Test keyboard/mouse input, window resizing, graphics startup and save/load.
+- Document runtime dependencies and supported graphics backends.
+- Continue inventory, item stack and block interaction foundations.
 
-### 2 — Building and world tools
-- [ ] Reliable block targeting and placement validation.
-- [ ] Full hotbar and inventory interactions.
-- [ ] Tool classes, durability, mining speed, and correct drops.
-- [ ] Creative mode with flight, item access, and world editing.
-- [ ] Undo-safe world edits, autosave, manual saves, backups, and recovery.
+**Exit criteria:** Linux package launches on a documented test environment and passes basic gameplay/save checks. Only then publish an early Linux test build.
 
-**Exit check:** players can build, mine, save, quit, relaunch, and find their edits intact.
+### May–June 2027 — Core gameplay
+- Inventory and item stacks.
+- Basic crafting recipes and tools.
+- Health, damage, healing and respawn foundations.
+- Improve world creation, save/load UI and backups.
+- Expand terrain and resource distribution.
 
-### 3 — Survival loop
-- [ ] Health, damage, healing, food, and hunger.
-- [ ] Item stacks, equipment slots, armor, and tool progression.
-- [ ] Crafting recipes and a usable crafting interface.
-- [ ] Furnaces, fuel, smelting, storage, and interactive blocks.
-- [ ] Respawn, difficulty settings, and configurable world rules.
+**Exit criteria:** a player can gather, craft basic items, build, save, quit and resume without losing progress.
 
-**Exit check:** a complete early-game loop works without debug commands.
+### July–August 2027 — Windows development build
+- Add Windows CI and native packaging.
+- Test graphics startup, keyboard/mouse input, window behavior and save/load.
+- Align Windows and Linux gameplay features.
+- Implement day/night gameplay foundations and first creature prototype.
 
-### 4 — Biomes, resources, and discovery
-- [ ] Distinct biome climates, vegetation, and terrain palettes.
-- [ ] Ore distribution, underground resources, and cave variations.
-- [ ] Trees, crops, farming, and renewable resources.
-- [ ] Rivers, oceans, underwater exploration, and environmental hazards.
-- [ ] Structures, ruins, treasure, and points of interest.
+**Exit criteria:** Windows package passes launch, controls and save tests on a documented environment. Publish an early test build only after those checks pass.
 
-**Exit check:** exploration reliably reveals useful resources and varied locations, not just cosmetic terrain swaps.
+### September–October 2027 — Survival and living world
+- Expand passive and hostile creature behavior.
+- Add spawn rules, drops and basic combat.
+- Improve caves, resources, lighting, water and environmental details.
+- Profile performance on low- and mid-range hardware.
 
-### 5 — Creatures and world simulation
-- [ ] Passive wildlife with readable behaviors.
-- [ ] Hostile creatures, navigation, combat, and drops.
-- [ ] Spawn rules by biome, light, time, and difficulty.
-- [ ] Animal interaction and breeding where appropriate.
-- [ ] Soundscape, particles, weather, and accessible visual settings.
+**Exit criteria:** survival and creature systems work together without exceeding defined performance budgets.
 
-**Exit check:** entities behave consistently, respect performance budgets, and do not overwhelm mobile devices.
+### November–December 2027 — Cross-platform alpha and creator tools
+- Target a coordinated Android, Linux and Windows alpha if all platform gates pass.
+- Start launcher/world selection and version management.
+- Implement Bedrock pack import foundations: .mcpack archive inspection, manifest.json validation, UUID/version/dependency checks and a compatibility report.
+- Add only explicitly supported pack features to the adapter; unsupported Bedrock APIs must be reported, not silently ignored.
 
-### 6 — Multiplayer foundations
-- [ ] Define authoritative simulation and network protocol.
-- [ ] Server/client separation and version negotiation.
-- [ ] Private hosted worlds before public discovery.
-- [ ] Player synchronization, block edits, inventory, and entity replication.
-- [ ] Reconnect, permissions, moderation, and anti-griefing controls.
+**Exit criteria:** all three platforms install and launch; worlds survive save migration tests; launcher can select a build/world; supported sample packs import with a clear compatibility report.
 
-**Exit check:** small private sessions remain consistent under latency and reconnect tests. Multiplayer is deliberately later because it depends on stable world, entity, and inventory systems.
+## Platform plan
 
-### 7 — Creator and modding ecosystem
-- [ ] Versioned block, item, recipe, biome, entity, and loot definitions.
-- [ ] Documented mod manifest and dependency/version checks.
-- [ ] Sandboxed scripting with explicit capabilities and resource limits.
-- [ ] Custom textures, models, sounds, and UI assets.
-- [ ] Mod profiles, conflict reporting, and safe world backups.
+| Platform | Current state | Planned delivery |
+|---|---|---|
+| Android | Prototype pipeline exists; physical-device validation still required | Continue first; stability and performance work in Jan–Feb 2027 |
+| Linux | Not yet published | Early development build target: Mar–Apr 2027 |
+| Windows | Not yet published | Early development build target: Jul–Aug 2027 |
 
-**Exit check:** a third-party sample mod can add a block, recipe, and simple entity using documented APIs without modifying engine source.
+Desktop targets are native builds, not the Android APK repackaged for a PC. A successful compile alone is not a release: each platform needs launch, controls, save/load and package-install tests.
 
-### 8 — Content depth and polish
-- [ ] More structures, progression goals, equipment, and decorative blocks.
-- [ ] Accessibility, remappable controls, subtitles, and UI scaling.
-- [ ] Graphics presets and performance profiles for low-, mid-, and high-end devices.
-- [ ] Localization, onboarding, tutorials, and settings.
-- [ ] Windows/Linux parity, packaging, crash reporting, and release notes.
+## Engineering rules
 
-**Exit check:** a polished, stable sandbox experience with a meaningful range of activities across supported platforms.
+- Preserve existing worlds through versioned save formats and migrations.
+- Keep procedural generation deterministic for a given seed and worldgen version.
+- Keep expensive chunk generation/meshing off the main frame path and cap queued work.
+- Measure frame time, memory, thermals and battery use before increasing mobile visual quality.
+- Keep block/item/entity definitions data-driven.
+- Treat third-party scripts and packs as untrusted input; validate manifests, constrain capabilities and report unsupported APIs.
+- Never advertise a planned feature as shipped.
+- Hold a release when required checks fail.
 
-## Release discipline
+## Release checklist
 
-Each update should contain a small, testable group of improvements. We will not label a planned feature as shipped. Android releases must include a version, changelog, APK, checksum, and successful emulator launch checks; physical-device checks will be reported separately. If a check fails, the release is held while the failure is fixed.
-
-## Current status
-
-Voxelwild remains an early prototype. Existing foundations include Rust/Bevy rendering, procedural terrain, chunk-based world construction, basic block interaction, mobile controls, and early persistence/modding work. The roadmap above describes intended work, not features already delivered.
+Every public build should include a version, platform, changelog, package, checksum and known-issues list. Android emulator results and physical-device results must be reported separately. Linux and Windows releases need their own native smoke tests and installation instructions.
