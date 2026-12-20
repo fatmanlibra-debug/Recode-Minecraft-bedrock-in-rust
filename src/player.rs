@@ -152,37 +152,20 @@ pub fn spawn_player(
 }
 
 /// Keeps the held block in sync with the hotbar and animates bobbing and swinging.
+/// Keeps the held block stable to reduce repetitive motion and visual flicker.
 pub fn animate_hand(
-    time: Res<Time>,
     hotbar: Res<Hotbar>,
-    mut swing: ResMut<Swing>,
     mut meshes: ResMut<Assets<Mesh>>,
-    player: Query<&Player>,
     mut hand: Query<(&mut Transform, &mut Mesh3d), With<HeldBlock>>,
     mut shown: Local<usize>,
 ) {
-    let dt = time.delta_secs();
-    if swing.0 > 0.0 {
-        swing.0 = (swing.0 - dt * 4.5).max(0.0);
-    }
-    let speed = player
-        .get_single()
-        .map(|p| Vec2::new(p.vel.x, p.vel.z).length())
-        .unwrap_or(0.0);
     let Ok((mut tf, mut mesh)) = hand.get_single_mut() else { return; };
     if *shown != hotbar.selected + 1 {
         *shown = hotbar.selected + 1;
         mesh.0 = meshes.add(block_cube_mesh(hotbar.block()));
     }
-    let t = time.elapsed_secs();
-    let bob = (speed / 5.0).min(1.0);
-    let s = (swing.0 * std::f32::consts::PI).sin();
-    tf.translation = Vec3::new(
-        0.42 - s * 0.18,
-        -0.38 + (t * 9.0).sin().abs() * 0.015 * bob - s * 0.12,
-        -0.75 - s * 0.22,
-    );
-    tf.rotation = Quat::from_euler(EulerRot::YXZ, -0.55 + s * 0.5, 0.25 - s * 0.9, 0.0);
+    tf.translation = Vec3::new(0.42, -0.38, -0.75);
+    tf.rotation = Quat::from_euler(EulerRot::YXZ, -0.55, 0.25, 0.0);
 }
 
 pub fn reset_input(mut input: ResMut<PlayerInput>) {
@@ -433,25 +416,7 @@ pub fn block_interaction(
         let b = world.get(hit);
         if b.is_breakable() {
             dirty.0.extend(world.set_block(hit, Block::Air));
-            let mat = materials.add(StandardMaterial {
-                base_color: b.particle_color(),
-                unlit: true,
-                ..default()
-            });
-            let center = hit.as_vec3() + Vec3::splat(0.5);
-            let t = (time.elapsed_secs() * 1000.0) as i32;
-            for i in 0..8 {
-                let r = |s: u32| hash2(t + i, i * 7 + s as i32, s) - 0.5;
-                commands.spawn((
-                    Mesh3d(particle_mesh.0.clone()),
-                    MeshMaterial3d(mat.clone()),
-                    Transform::from_translation(center + Vec3::new(r(1), r(2), r(3)) * 0.8),
-                    Particle {
-                        vel: Vec3::new(r(4) * 4.0, 1.5 + r(5) * 3.0, r(6) * 4.0),
-                        life: 0.7,
-                    },
-                ));
-            }
+            // Keep block breaking visually calm: no burst particles.
         }
     } else if input.place {
         let target = hit + normal;
