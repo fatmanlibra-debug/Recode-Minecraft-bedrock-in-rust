@@ -101,8 +101,6 @@ jobs:
           # GameActivity ships as androidx.games:games-activity. Version 4.0.0
           # matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
           sed -i "s#com.google.androidgamesdk:game-activity:[0-9.]*#androidx.games:games-activity:4.0.0#" app/build.gradle
-          sed -i "s#com.google.androidgamesdk.GameActivity#androidx.games.activity.GameActivity#" \
-            app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
           # GameActivity extends androidx.core classes (OnApplyWindowInsetsListener),
           # which must be on the compile classpath.
           grep -q "androidx.core:core" app/build.gradle || \
