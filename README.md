@@ -8,17 +8,16 @@ Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and
 
 This development update adds an Android launcher, local world slots, Creative and early Survival gameplay, and scoped behavior-pack recipe imports. See [launcher and compatibility details](LAUNCHER.md). The last verified public APK remains available on Releases.
 
-Existing foundation:
+Current 0.6 source features:
 
-- Procedural 3D voxel terrain with plains, forest, and desert regions.
-- Chunk meshing with hidden-face removal and asynchronous chunk work.
-- Grass, dirt, stone, sand, logs, leaves, planks, bricks, water, snow, bedrock, coal, and iron blocks.
-- Basic first-person movement, flying, block placement and breaking.
-- Mobile touch movement/look and touch action zones.
-- A nine-slot block hotbar.
-- Local save/load of placed world edits.
-- Startup Rhai mod scripts and block metadata registration.
-- ARM64 Android packaging and automated emulator smoke tests.
+- Original procedural 3D terrain, multiple regions, material layers, and asynchronously generated chunk meshes.
+- 18 placeable blocks across two nine-slot hotbar pages; first-person movement, block placement, breaking, and Creative flight.
+- Early Survival: per-block inventory counts, resource collection and spending, basic recipes, health, hostile nighttime creatures, melee combat, and respawn.
+- Native Android launcher with six local named worlds, seeds, mode and graphics settings, ZIP backup and restore, and a public release-version selector.
+- Scoped data-only behavior pack imports for supported shapeless block recipes; see [compatibility limits](LAUNCHER.md).
+- Comfort and Low graphics profiles, dedicated UI texture, improved water transitions, capped remeshing, and touch control updates targeting flicker and frame pacing.
+- Local save/load of world edits; ARM64 and x86_64 Android packaging and automated emulator smoke tests.
+- Windows and Linux native compilation checks and core tests; desktop distributable packages remain planned.
 
 ## Get Voxelwild
 
@@ -48,7 +47,7 @@ Touch controls are still being refined.
 
 ## Roadmap
 
-The roadmap is ambitious, but every item below is **planned** until it appears in a release note.
+The following milestones describe the next work on the original sandbox. Partial implementations in 0.6 are called out; unfinished work is not presented as a released feature.
 
 ### World and terrain
 - [ ] Editable chunk palette and persistent block changes
@@ -58,14 +57,14 @@ The roadmap is ambitious, but every item below is **planned** until it appears i
 - [ ] Better trees, plants, and environmental decoration
 
 ### Survival and building
-- [ ] Proper inventory and item stacks
-- [ ] Crafting, tools, durability, and progression
-- [ ] Health, hunger, damage, and respawning
+- [ ] Full inventory screen and item stacks (0.6 has per-block counts)
+- [ ] Crafting grid, tools, durability, and progression (0.6 has basic recipes)
+- [ ] Hunger, richer damage rules, and progression balance (0.6 has health and respawn)
 - [ ] Reliable block targeting, placement, and breaking
 - [ ] Furnaces, storage, doors, and interactive blocks
 
 ### Living world
-- [ ] Passive wildlife and hostile creatures
+- [ ] Passive wildlife and more hostile creature types (0.6 has one nighttime creature)
 - [ ] Creature navigation, behaviors, and drops
 - [ ] Day/night gameplay and weather
 - [ ] Ambient audio, sound effects, and music
@@ -73,13 +72,13 @@ The roadmap is ambitious, but every item below is **planned** until it appears i
 ### Technology and community
 - [ ] Safer, documented mod API with manifests and permissions
 - [ ] Mod asset loading and custom block definitions
-- [ ] World import/export and backup tools
+- [ ] Desktop backup management, save migration, and recovery (0.6 has Android ZIP backup/restore)
 - [ ] Multiplayer architecture and dedicated-server research
 - [ ] Windows and Linux packaging and release automation
 
 ### Quality
 - [ ] Galaxy A16 and broader real-device performance profiling
-- [ ] Graphics settings and battery-aware quality presets
+- [ ] Battery-aware quality presets and real-device frame-time profiling (0.6 has fixed and adaptive presets)
 - [ ] Accessibility and reduced-motion settings
 - [ ] Save migration and crash recovery
 - [ ] Automated gameplay regression tests
