@@ -1,0 +1,80 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract project ZIP
+        id: project
+        shell: bash
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No project ZIP found in the repository root."
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+          SETTINGS="$(find extracted -type f -path '*/android/settings.gradle' | head -n 1)"
+          if [ -z "$SETTINGS" ]; then
+            echo "Could not find android/settings.gradle inside the ZIP."
+            exit 1
+          fi
+          ANDROID_DIR="$(dirname "$SETTINGS")"
+          PROJECT_DIR="$(dirname "$ANDROID_DIR")"
+          test -f "$PROJECT_DIR/Cargo.toml"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "android_dir=$ANDROID_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build debug APK
+        working-directory: ${{ steps.project.outputs.android_dir }}
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-voxel-sandbox-android-apk
+          path: ${{ steps.project.outputs.android_dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
