@@ -155,8 +155,7 @@ pub fn update_sky(
         (&mut Transform, &Cloud),
         (Without<Player>, Without<SkyBody>, Without<Stars>),
     >,
-    mut last_tint: Local<Vec4>,
-    mut water_blend: Local<f32>,
+    mut transition: Local<(Vec4, f32)>,
 ) {
     let dt = time.delta_secs();
     tod.0 = (tod.0 + dt / DAY_LENGTH).fract();
@@ -184,14 +183,14 @@ pub fn update_sky(
     let threshold=if underwater_res.0 {0.925} else {0.825};
     let underwater = world.get(head) == Block::Water && (!surface || pt.translation.y.fract() < threshold);
     let target=if underwater {1.0} else {0.0};
-    *water_blend += (target-*water_blend)*(1.0-(-dt.min(0.1)*9.0).exp());
+    transition.1 += (target-transition.1)*(1.0-(-dt.min(0.1)*9.0).exp());
     if underwater_res.0 != underwater {
         underwater_res.0 = underwater;
     }
     let end = (dist.0 * 16) as f32;
-    let fog_col = sky.lerp(Vec3::new(0.08,0.22,0.45)*(0.3+0.7*day), *water_blend);
-    let start=end*0.5+(0.5-end*0.5)* *water_blend;
-    let far=end-4.0+(22.0-(end-4.0))* *water_blend;
+    let fog_col = sky.lerp(Vec3::new(0.08,0.22,0.45)*(0.3+0.7*day), transition.1);
+    let start=end*0.5+(0.5-end*0.5)* transition.1;
+    let far=end-4.0+(22.0-(end-4.0))* transition.1;
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);
     clear.0 = fog_color;
     for mut f in &mut fog {
@@ -204,10 +203,10 @@ pub fn update_sky(
     let dusk_tint = Vec3::new(1.0, 0.80, 0.66);
     let mut tint = night_tint.lerp(Vec3::ONE, day);
     tint = tint.lerp(tint * dusk_tint, dusk * 0.6);
-    tint *= Vec3::ONE.lerp(Vec3::new(0.6,0.8,1.0), *water_blend);
+    tint *= Vec3::ONE.lerp(Vec3::new(0.6,0.8,1.0), transition.1);
     let new_tint = tint.extend(0.0);
-    if (new_tint - *last_tint).abs().max_element() > 0.004 {
-        *last_tint = new_tint;
+    if (new_tint - transition.0).abs().max_element() > 0.004 {
+        transition.0 = new_tint;
         if let Some(m) = materials.get_mut(&atlas.solid) {
             m.base_color = Color::srgb(tint.x, tint.y, tint.z);
         }
