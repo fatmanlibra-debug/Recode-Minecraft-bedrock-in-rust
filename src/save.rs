@@ -28,10 +28,7 @@ struct SaveData {
 
 fn save_path() -> PathBuf {
     #[cfg(target_os = "android")]
-    let dir = bevy::winit::ANDROID_APP
-        .get()
-        .and_then(|app| app.internal_data_path())
-        .unwrap_or_else(|| PathBuf::from("."));
+    let dir = PathBuf::from("/data/data/com.example.rustvoxelsandbox/files");
     #[cfg(not(target_os = "android"))]
     let dir = directories::ProjectDirs::from("com", "RustVoxel", "Sandbox")
         .map(|p| p.data_local_dir().to_path_buf())

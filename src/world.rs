@@ -141,7 +141,7 @@ impl VoxelWorld {
                     set_local(&mut blocks, tx, y, tz, Block::Log, true);
                 }
                 for dy in -2..=1 {
-                    let r = if dy <= -1 { 2 } else { 1 };
+                    let r: i32 = if dy <= -1 { 2 } else { 1 };
                     for dx in -r..=r {
                         for dz in -r..=r {
                             if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
