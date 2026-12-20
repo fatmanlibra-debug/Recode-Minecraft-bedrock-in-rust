@@ -1,0 +1,115 @@
+//! Touch controls: floating joystick, look-drag, tap to place, hold to break, on-screen buttons.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+use crate::hud::Layout;
+use crate::player::{Hotbar, Player, PlayerInput};
+
+#[derive(Clone, Copy)]
+enum Role {
+    Stick(Vec2),
+    Look { start: f32, moved: f32, held: bool, last: f32 },
+    Jump,
+    Down,
+    Ignore,
+}
+
+#[derive(Resource, Default)]
+pub struct TouchState {
+    roles: HashMap<u64, Role>,
+}
+
+#[derive(Resource, Default)]
+pub struct StickVis {
+    pub active: bool,
+    pub origin: Vec2,
+    pub knob: Vec2,
+}
+
+const TAP_SLOP: f32 = 14.0;
+
+pub fn touch_input(
+    time: Res<Time>,
+    touches: Res<Touches>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    player: Query<&Player>,
+    mut input: ResMut<PlayerInput>,
+    mut hotbar: ResMut<Hotbar>,
+    mut state: ResMut<TouchState>,
+    mut vis: ResMut<StickVis>,
+) {
+    let Ok(window) = windows.get_single() else { return; };
+    let layout = Layout::new(window.width(), window.height());
+    let flying = player.get_single().map(|p| p.flying).unwrap_or(false);
+    let now = time.elapsed_secs();
+    vis.active = false;
+
+    for t in touches.iter_just_pressed() {
+        let p = t.position();
+        let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
+        let role = if layout.jump.contains(p) {
+            Role::Jump
+        } else if layout.fly.contains(p) {
+            input.toggle_fly = true;
+            Role::Ignore
+        } else if flying && layout.down.contains(p) {
+            Role::Down
+        } else if let Some(i) = layout.slots.iter().position(|r| r.contains(p)) {
+            hotbar.select(i);
+            Role::Ignore
+        } else if p.x < layout.w * 0.40 && p.y > layout.h * 0.2 && !stick_taken {
+            Role::Stick(p)
+        } else {
+            Role::Look { start: now, moved: 0.0, held: false, last: now }
+        };
+        state.roles.insert(t.id(), role);
+    }
+
+    for t in touches.iter() {
+        let Some(role) = state.roles.get_mut(&t.id()) else { continue; };
+        match role {
+            Role::Stick(origin) => {
+                let v = ((t.position() - *origin) / layout.stick_radius).clamp_length_max(1.0);
+                if v.length() > 0.12 {
+                    input.move_axis = Vec2::new(v.x, -v.y);
+                }
+                vis.active = true;
+                vis.origin = *origin;
+                vis.knob = *origin + v * layout.stick_radius;
+            }
+            Role::Jump => input.jump = true,
+            Role::Down => input.descend = true,
+            Role::Look { start, moved, held, last } => {
+                let d = t.delta();
+                input.look += d;
+                *moved += d.length();
+                if *moved < TAP_SLOP {
+                    if !*held && now - *start > 0.4 {
+                        *held = true;
+                        *last = now;
+                        input.break_ = true;
+                    } else if *held && now - *last > 0.25 {
+                        *last = now;
+                        input.break_ = true;
+                    }
+                }
+            }
+            Role::Ignore => {}
+        }
+    }
+
+    for t in touches.iter_just_released() {
+        if let Some(Role::Look { start, moved, held, .. }) = state.roles.get(&t.id()) {
+            if !*held && *moved < TAP_SLOP && now - *start < 0.35 {
+                input.place = true;
+            }
+        }
+        state.roles.remove(&t.id());
+    }
+    for t in touches.iter_just_canceled() {
+        state.roles.remove(&t.id());
+    }
+}
