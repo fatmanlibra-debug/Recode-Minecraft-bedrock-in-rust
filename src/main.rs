@@ -72,7 +72,7 @@ fn main() {
                 player::update_particles,
                 player::animate_hand,
                 world::adapt_render_distance.run_if(|c: Res<launch::LaunchConfig>| c.graphics == 2),
-                player::draw_selection,
+                player::draw_selection.run_if(|c: Res<launch::LaunchConfig>| c.graphics != 0),
                 sky::update_sky,
                 hud::update_hud,
                 save::autosave,
@@ -80,3 +80,4 @@ fn main() {
         )
         .run();
 }
+

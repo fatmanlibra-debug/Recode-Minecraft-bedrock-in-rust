@@ -7,7 +7,7 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::camera::Projection;
 
-use crate::blocks::{hash2, Atlas, Block, HOTBAR};
+use crate::blocks::{hash2, Atlas, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
 use crate::world::{block_cube_mesh, raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
 
 const HALF_W: f32 = 0.3;
@@ -36,31 +36,59 @@ pub struct PlayerInput {
     pub place: bool,
     pub break_: bool,
     pub craft: bool,
+    pub next_recipe: bool,
+    pub eat: bool,
     pub next_page: bool,
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct Hotbar {
     pub selected: usize,
     pub label_timer: f32,
     pub page: usize,
     pub survival: bool,
-    pub inventory: [u16; 21],
+    pub inventory: [u16; BLOCK_COUNT],
     pub recipes: Vec<crate::launch::Recipe>,
+    pub recipe_cursor: usize,
+    pub notice: String,
 }
 
+impl Default for Hotbar {
+ fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,notice:String::new()}}
+}
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
         self.selected = i.min(8);
+        self.recipe_cursor=0;self.notice.clear();
         self.label_timer = 1.6;
     }
     pub fn block(&self) -> Block {
         HOTBAR[self.page * 9 + self.selected]
     }
-    pub fn cycle_page(&mut self) { self.page = (self.page + 1) % 2; self.label_timer = 1.6; }
+    pub fn cycle_page(&mut self) { self.page = (self.page + 1) % PAGE_COUNT; self.recipe_cursor=0; self.notice.clear(); self.label_timer = 1.6; }
     pub fn count(&self, block: Block) -> u16 { self.inventory[block as usize] }
     pub fn add(&mut self, block: Block, amount: u16) { let n = &mut self.inventory[block as usize]; *n = n.saturating_add(amount).min(999); }
-    pub fn craft(&mut self) { if !self.survival { return; } let id = self.block() as u8; if let Some(recipe) = self.recipes.iter().copied().find(|r| r.input == id && self.inventory[id as usize] >= r.cost && self.inventory[r.output as usize] <= 999-r.amount) { self.inventory[id as usize] -= recipe.cost; self.add(Block::from_u8(recipe.output), recipe.amount); self.label_timer=1.6; } }
+    pub fn selected_recipe(&self)->Option<crate::launch::Recipe> {
+        let id=self.block() as u8;
+        let n=self.recipes.iter().filter(|r|r.input==id).count();
+        if n==0 {None} else {self.recipes.iter().filter(|r|r.input==id).nth(self.recipe_cursor%n).copied()}
+    }
+    pub fn next_recipe(&mut self){self.recipe_cursor=self.recipe_cursor.wrapping_add(1);self.notice.clear();self.label_timer=3.0;}
+    pub fn craft(&mut self) {
+        if !self.survival {return;}
+        let Some(r)=self.selected_recipe() else {self.notice="No recipe for selected block".into();self.label_timer=3.0;return;};
+        if self.inventory[r.input as usize]<r.cost || r.extra.map(|(id,c)|self.inventory[id as usize]<c).unwrap_or(false) {
+            self.notice="Need more ingredients".into();
+        } else if self.inventory[r.output as usize]>999-r.amount {
+            self.notice="Output stack is full".into();
+        } else {
+            self.inventory[r.input as usize]-=r.cost;
+            if let Some((id,c))=r.extra {self.inventory[id as usize]-=c;}
+            self.add(Block::from_u8(r.output),r.amount);
+            self.notice=format!("Made {} × {}",r.amount,Block::from_u8(r.output).name());
+        }
+        self.label_timer=3.0;
+    }
     pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let n=&mut self.inventory[block as usize]; if *n == 0 { return false; } *n -= 1; true }
 }
 
@@ -82,8 +110,9 @@ pub struct InitialState {
     pub time: f32,
     pub flying: bool,
     pub page: usize,
-    pub inventory: [u16; 21],
+    pub inventory: [u16; BLOCK_COUNT],
     pub health: f32,
+    pub hunger:f32,
 }
 
 #[derive(Component)]
@@ -119,9 +148,10 @@ pub fn spawn_player(
     dist: Res<RenderDist>,
     atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
+    config: Res<crate::launch::LaunchConfig>,
 ) {
     hotbar.selected = init.slot.min(8);
-    hotbar.page = init.page.min(1);
+    hotbar.page = init.page.min(PAGE_COUNT-1);
     hotbar.inventory = init.inventory;
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
@@ -134,8 +164,8 @@ pub fn spawn_player(
             Tonemapping::None,
             Projection::Perspective(PerspectiveProjection {
                 fov: 72.0_f32.to_radians(),
-                near: 0.05,
-                far: 1000.0,
+                near: 0.1,
+                far: 600.0,
                 ..default()
             }),
             DistanceFog {
@@ -156,6 +186,7 @@ pub fn spawn_player(
             },
         ))
         .with_children(|p| {
+            if config.graphics==0 {return;}
             p.spawn((
                 Mesh3d(hand_mesh),
                 MeshMaterial3d(atlas.solid.clone()),
@@ -237,6 +268,8 @@ pub fn desktop_input(
     input.sprint = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     if keys.just_pressed(KeyCode::KeyQ) { input.next_page = true; }
     if keys.just_pressed(KeyCode::KeyC) { input.craft = true; }
+    if keys.just_pressed(KeyCode::KeyR) {input.next_recipe=true;}
+    if keys.just_pressed(KeyCode::KeyH) {input.eat=true;}
     if keys.just_pressed(KeyCode::KeyF) {
         input.toggle_fly = true;
     }
@@ -300,6 +333,7 @@ pub fn player_physics(
     world: Res<VoxelWorld>,
     spawn: Res<SpawnPoint>,
     hotbar: Res<Hotbar>,
+    mut vitals: ResMut<crate::survival::Vitals>,
     mut q: Query<(&mut Transform, &mut Player)>,
 ) {
     let Ok((mut tf, mut p)) = q.get_single_mut() else { return; };
@@ -328,7 +362,7 @@ pub fn player_physics(
         11.0
     } else if in_water {
         2.8
-    } else if input.sprint {
+    } else if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {
         7.2
     } else {
         4.8
@@ -374,13 +408,18 @@ pub fn player_physics(
         }
         p.vel.z = 0.0;
     }
-    let ny = feet + Vec3::new(0.0, p.vel.y * dt, 0.0);
-    if !collides(&world, ny) {
-        feet = ny;
-        p.on_ground = false;
-    } else {
-        p.on_ground = p.vel.y < 0.0;
-        p.vel.y = 0.0;
+    let vertical=p.vel.y*dt;
+    let slices=(vertical.abs()/0.25).ceil().max(1.0) as usize;
+    p.on_ground=false;
+    for _ in 0..slices {
+        let ny=feet+Vec3::Y*(vertical/slices as f32);
+        if !collides(&world,ny) {feet=ny;} else {
+            p.on_ground=p.vel.y<0.0;
+            if hotbar.survival && p.on_ground && !in_water && p.vel.y < -12.0 {
+                vitals.health=(vitals.health-((-p.vel.y-12.0)*0.6)).max(0.0);
+            }
+            p.vel.y=0.0;break;
+        }
     }
 
     // Auto-jump up single-block steps, handy on touch screens.
@@ -416,20 +455,17 @@ fn overlaps_player(feet: Vec3, cell: IVec3) -> bool {
 }
 
 pub fn block_interaction(
-    mut commands: Commands,
-    time: Res<Time>,
     input: Res<PlayerInput>,
     mut hotbar: ResMut<Hotbar>,
     selection: Res<Selection>,
     mut world: ResMut<VoxelWorld>,
     mut dirty: ResMut<DirtyChunks>,
-    particle_mesh: Res<ParticleMesh>,
     mut swing: ResMut<Swing>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     q: Query<&Transform, With<Player>>,
 ) {
     let Ok(tf) = q.get_single() else { return; };
     if input.next_page { hotbar.cycle_page(); }
+    if input.next_recipe {hotbar.next_recipe();}
     if input.craft { hotbar.craft(); }
     if input.break_ || input.place {
         swing.0 = 1.0;
@@ -438,7 +474,7 @@ pub fn block_interaction(
     if input.break_ {
         let b = world.get(hit);
         if b.is_breakable() {
-            if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,1); }
+            if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,if b==Block::BerryBush {2} else {1}); }
             dirty.0.extend(world.set_block(hit, Block::Air));
             // Keep block breaking visually calm: no burst particles.
         }
@@ -498,13 +534,17 @@ mod inventory_tests {
         assert!(h.consume(Block::Dirt));assert_eq!(h.count(Block::Dirt),1);
         h.add(Block::Dirt,u16::MAX);assert_eq!(h.count(Block::Dirt),999);
     }
-    #[test] fn two_pages_and_recipe_are_safe() {
-        let mut h=Hotbar{survival:true,recipes:vec![Recipe{input:6,cost:1,output:8,amount:4}],..Default::default()};
+    #[test] fn four_pages_and_recipe_are_safe() {
+        let mut h=Hotbar{survival:true,recipes:vec![Recipe::single(6,1,8,4)],..Default::default()};
         h.select(5);assert_eq!(h.block(),Block::Log);
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Bricks);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();h.cycle_page();assert_eq!(h.block(),Block::Bricks);
         assert_eq!(LaunchConfig::default().slot,0);
+        let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
+        h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);
+        h.add(Block::Coal,1);h.craft();assert_eq!(h.count(Block::Lantern),1);assert_eq!(h.count(Block::Coal),0);
     }
 }
+

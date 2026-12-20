@@ -3,8 +3,8 @@ use bevy::prelude::*;
 use crate::{blocks::{Block, hash2}, launch::{LaunchConfig,Recipe}, player::{Hotbar,InitialState,Player,PlayerInput,SpawnPoint,Selection}, sky::TimeOfDay, world::{VoxelWorld,HEIGHT,chunk_of}};
 
 #[derive(Resource)]
-pub struct Vitals { pub health: f32, spawn_timer: f32, serial: u32 }
-impl Default for Vitals { fn default() -> Self { Self { health:20.0,spawn_timer:0.0,serial:0 } } }
+pub struct Vitals { pub health: f32, pub hunger:f32, pub oxygen:f32, spawn_timer: f32, serial: u32 }
+impl Default for Vitals { fn default() -> Self { Self { health:20.0,hunger:20.0,oxygen:20.0,spawn_timer:0.0,serial:0 } } }
 
 #[derive(Component)]
 pub struct NightCrawler { health: f32, cooldown:f32 }
@@ -14,18 +14,21 @@ pub struct CrawlerArt { mesh: Handle<Mesh>, mat: Handle<StandardMaterial> }
 pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
     let mut list=config.recipes.clone();
     list.extend([
-        Recipe{input:6,cost:1,output:8,amount:4},
-        Recipe{input:4,cost:4,output:3,amount:2},
-        Recipe{input:5,cost:4,output:17,amount:1},
-        Recipe{input:16,cost:4,output:9,amount:1},
-        Recipe{input:3,cost:4,output:18,amount:2}
+        Recipe::single(6,1,8,4), Recipe::single(21,1,25,4), Recipe::single(23,1,26,4),
+        Recipe::single(4,4,27,2), Recipe::single(4,4,3,2), Recipe::single(5,4,17,1),
+        Recipe::single(17,4,28,4), Recipe::single(16,4,9,1), Recipe::single(16,2,36,2),
+        Recipe::single(3,4,18,2), Recipe::single(12,4,35,2), Recipe::single(35,2,34,1),
+        Recipe::single(30,4,27,2), Recipe::single(29,4,18,2), Recipe::single(15,4,4,2),
+        Recipe::double(8,2,13,1,37,2), Recipe::double(25,2,13,1,37,2),
+        Recipe::double(26,2,13,1,37,2), Recipe::double(27,2,32,1,37,2),
+        Recipe::double(3,2,16,1,36,2), Recipe::double(28,2,33,1,37,3),
     ]);
     list
 }
 
 pub fn setup(mut commands: Commands, init: Res<InitialState>, mut vitals: ResMut<Vitals>,
     mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    vitals.health=init.health;
+    vitals.health=init.health;vitals.hunger=init.hunger;
     commands.insert_resource(CrawlerArt {
         mesh:meshes.add(Cuboid::new(0.8,1.35,0.8)),
         mat:materials.add(StandardMaterial{base_color:Color::srgb(0.30,0.21,0.37),unlit:true,..default()})
@@ -50,6 +53,15 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     if !hotbar.survival {return;}
     let Ok((mut camera,mut p))=player.get_single_mut() else {return;};
     let dt=time.delta_secs().min(0.05);
+    let submerged=world.get(camera.translation.floor().as_ivec3())==Block::Water;
+    vitals.oxygen=(vitals.oxygen+if submerged {-1.5*dt} else {7.0*dt}).clamp(0.0,20.0);
+    let moving=input.move_axis.length()>0.15;
+    vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
+    if input.eat && vitals.hunger<20.0 && hotbar.consume(Block::BerryBush) {
+        vitals.hunger=(vitals.hunger+5.0).min(20.0);hotbar.notice="Ate berries · restored 5 food".into();hotbar.label_timer=3.0;
+    }
+    if vitals.oxygen<=0.0 || vitals.hunger<=0.0 {vitals.health=(vitals.health-0.8*dt).max(0.0);}
+    else if vitals.hunger>17.0 && vitals.health<20.0 {vitals.health=(vitals.health+0.25*dt).min(20.0);vitals.hunger=(vitals.hunger-0.04*dt).max(0.0);}
     let night=tod.0>0.54 && tod.0<0.96;
     let mut attack:Option<(Entity,f32)>=None;
     if input.break_ {
@@ -84,7 +96,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     }
     if vitals.health<=0.0 {
         camera.translation=spawn.0+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;
-        vitals.health=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn();}return;
+        vitals.health=20.0;vitals.hunger=20.0;vitals.oxygen=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn();}return;
     }
     vitals.spawn_timer+=dt;
     if night && alive<6 && vitals.spawn_timer>=5.0{
@@ -99,3 +111,4 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         }
     }
 }
+

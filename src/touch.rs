@@ -53,6 +53,8 @@ pub fn touch_input(
         let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
         let role = if layout.page.contains(p) { input.next_page = true; Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
+        } else if hotbar.survival && layout.recipe.contains(p) {input.next_recipe=true;Role::Ignore
+        } else if hotbar.survival && layout.eat.contains(p) {input.eat=true;Role::Ignore
         } else if layout.jump.contains(p) {
             Role::Jump
         } else if !hotbar.survival && layout.fly.contains(p) {
@@ -65,8 +67,8 @@ pub fn touch_input(
         } else if let Some(i) = layout.slots.iter().position(|r| r.contains(p)) {
             hotbar.select(i);
             Role::Ignore
-        } else if p.x < layout.w * 0.40 && p.y > layout.h * 0.2 && !stick_taken {
-            Role::Stick(p)
+        } else if p.x < layout.w * 0.40 && p.y > layout.h * 0.2 {
+            if stick_taken {Role::Ignore} else {Role::Stick(p)}
         } else {
             Role::Look { start: now, moved: 0.0, held: false, last: now }
         };
@@ -119,3 +121,4 @@ pub fn touch_input(
         state.roles.remove(&t.id());
     }
 }
+

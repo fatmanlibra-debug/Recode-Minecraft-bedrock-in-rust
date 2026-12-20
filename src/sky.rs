@@ -15,7 +15,7 @@ use crate::blocks::{hash2, Atlas, Block};
 use crate::player::{Player, Underwater};
 use crate::world::{RenderDist, VoxelWorld};
 
-pub const DAY_LENGTH: f32 = 1200.0;
+pub const DAY_LENGTH: f32 = 900.0;
 
 #[derive(Resource)]
 pub struct TimeOfDay(pub f32);
@@ -66,7 +66,7 @@ fn star_mesh() -> Mesh {
             pos.push(p.to_array());
         }
         idx.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-        idx.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+
     }
     let n = pos.len();
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
@@ -81,6 +81,7 @@ pub fn setup_sky(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    config:Res<crate::launch::LaunchConfig>,
 ) {
     let quad = meshes.add(Cuboid::new(40.0, 40.0, 1.0));
     let sun_mat = materials.add(StandardMaterial {
@@ -106,13 +107,13 @@ pub fn setup_sky(
         cull_mode: None,
         ..default()
     });
-    commands.spawn((
+    if config.graphics!=0 {commands.spawn((
         Mesh3d(meshes.add(star_mesh())),
         MeshMaterial3d(star_mat.clone()),
         Transform::default(),
         Visibility::Hidden,
         Stars,
-    ));
+    ));}
     commands.insert_resource(StarMat(star_mat));
 
     let cloud_mat = materials.add(StandardMaterial {
@@ -121,7 +122,7 @@ pub fn setup_sky(
         fog_enabled: false,
         ..default()
     });
-    for i in 0..16 {
+    for i in 0..(if config.graphics==0 {0} else {16}) {
         let x = (hash2(i, 1, 7) - 0.5) * 400.0;
         let z = (hash2(i, 2, 7) - 0.5) * 400.0;
         let sx = 10.0 + hash2(i, 3, 7) * 18.0;
@@ -192,7 +193,7 @@ pub fn update_sky(
     let start=end*0.5+(0.5-end*0.5)* transition.1;
     let far=end-4.0+(22.0-(end-4.0))* transition.1;
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);
-    clear.0 = fog_color;
+    if clear.0!=fog_color {clear.0 = fog_color;}
     for mut f in &mut fog {
         f.color = fog_color;
         f.falloff = FogFalloff::Linear { start, end: far };
@@ -211,7 +212,7 @@ pub fn update_sky(
             m.base_color = Color::srgb(tint.x, tint.y, tint.z);
         }
         if let Some(m) = materials.get_mut(&atlas.water) {
-            m.base_color = Color::srgb(tint.x, tint.y, tint.z);
+            let color=atlas.water_rgb*tint; m.base_color = Color::srgb(color.x,color.y,color.z);
         }
         if let Some(m) = materials.get_mut(&cloud_mat.0) {
             let c = Vec3::new(0.92, 0.95, 1.0) * (0.22 + 0.78 * day);
@@ -251,3 +252,4 @@ pub fn update_sky(
         }
     }
 }
+

@@ -4,8 +4,8 @@ use bevy::ecs::change_detection::Mut;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::blocks::{Atlas, Face, HOTBAR};
-use crate::player::{Hotbar, Player, Underwater};
+use crate::blocks::{Atlas, Face, HOTBAR, PAGE_COUNT};
+use crate::player::{Hotbar, Player};
 use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
 
@@ -20,6 +20,8 @@ pub struct Layout {
     pub sprint: Rect,
     pub page: Rect,
     pub craft: Rect,
+    pub recipe:Rect,
+    pub eat:Rect,
     pub stick_radius: f32,
     pub slot: f32,
 }
@@ -43,8 +45,9 @@ impl Layout {
         let down = Rect::new(jump.min.x - btn - 14.0, jump.min.y, jump.min.x - 14.0, jump.max.y);
         // Sprint sits beside the flight toggle, clear of the hotbar at the bottom edge.
         let sprint = Rect::new(down.min.x, fly.min.y, down.max.x, fly.max.y);
-        let page = Rect::new(12.0, 38.0, 96.0, 78.0);
-        let craft = Rect::new(102.0, 38.0, 186.0, 78.0);
+        let small=(w*0.12).clamp(50.0,84.0);
+        let top_button=|i:f32| Rect::new(8.0+i*(small+5.0),32.0,8.0+i*(small+5.0)+small,69.0);
+        let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);
         Self {
             w,
             h,
@@ -52,7 +55,7 @@ impl Layout {
             jump,
             fly,
             down,
-            sprint, page, craft,
+            sprint, page, craft, recipe,eat,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
             slot,
         }
@@ -65,6 +68,9 @@ pub enum HudPart {
     Count(usize),
     Page,
     Craft,
+    Recipe,
+    Eat,
+    RecipeInfo,
     Health,
     Jump,
     Fly,
@@ -76,7 +82,6 @@ pub enum HudPart {
     StickKnob,
     Label,
     Debug,
-    Water,
 }
 
 #[derive(Component)]
@@ -92,15 +97,15 @@ fn button(commands: &mut Commands, part: HudPart, label: &str) {
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
-            BorderColor(Color::srgba(1.0, 1.0, 1.0, 0.6)),
+            BackgroundColor(Color::srgb(0.10,0.14,0.15)),
+            BorderColor(Color::srgb(0.53,0.62,0.58)),
             BorderRadius::all(Val::Px(12.0)),
             part,
         ))
         .with_children(|p| {
             p.spawn((
                 Text::new(label),
-                TextFont { font_size: 15.0, ..default() },
+                TextFont { font_size: 12.0, ..default() },
                 TextColor(Color::WHITE),
             ));
         });
@@ -116,23 +121,12 @@ fn text_node(commands: &mut Commands, part: HudPart, size: f32, text: &str) {
             position_type: PositionType::Absolute,
             ..default()
         },
+        GlobalZIndex(10),
         part,
     ));
 }
 
 pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            top: Val::Px(0.0),
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.1, 0.25, 0.6, 0.0)),
-        HudPart::Water,
-    ));
     for (i, block) in HOTBAR.iter().take(9).enumerate() {
         commands
             .spawn((
@@ -142,8 +136,8 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
                     padding: UiRect::all(Val::Px(4.0)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.6)),
-                BorderColor(Color::srgba(0.3, 0.3, 0.3, 0.9)),
+                BackgroundColor(Color::srgb(0.095, 0.12, 0.13)),
+                BorderColor(Color::srgb(0.31,0.38,0.38)),
                 HudPart::Slot(i),
             ))
             .with_children(|p| {
@@ -153,20 +147,17 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
                         height: Val::Percent(100.0),
                         ..default()
                     },
-                    ImageNode::from_atlas_image(
-                        atlas.ui_image.clone(),
-                        TextureAtlas {
-                            layout: atlas.layout.clone(),
-                            index: block.tile(Face::Side),
-                        },
-                    ),
+                    ImageNode::new(atlas.ui_tiles[block.tile(Face::Side)].clone()),
                     HudIcon(i),
                 ));
             });
     }
     for i in 0..9 { text_node(&mut commands,HudPart::Count(i),13.0,""); }
     button(&mut commands,HudPart::Page,"BLOCKS");
-    button(&mut commands,HudPart::Craft,"CRAFT");
+    button(&mut commands,HudPart::Craft,"MAKE");
+    button(&mut commands,HudPart::Recipe,"RECIPE");
+    button(&mut commands,HudPart::Eat,"EAT");
+    text_node(&mut commands,HudPart::RecipeInfo,12.0,"");
     text_node(&mut commands,HudPart::Health,15.0,"");
     button(&mut commands, HudPart::Jump, "JUMP");
     button(&mut commands, HudPart::Fly, "FLY");
@@ -194,7 +185,7 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         ));
     }
     text_node(&mut commands, HudPart::Label, 20.0, "");
-    text_node(&mut commands, HudPart::Debug, 14.0, "");
+    text_node(&mut commands, HudPart::Debug, 12.0, "");
 }
 
 /// Assigns only when the value really changes, so Bevy's change detection does not
@@ -231,13 +222,13 @@ pub fn update_hud(
     mut hotbar: ResMut<Hotbar>,
     stick: Res<StickVis>,
     tod: Res<TimeOfDay>,
-    underwater: Res<Underwater>,
+    atlas:Res<Atlas>,
+    world:Res<crate::world::VoxelWorld>,
     vitals: Res<crate::survival::Vitals>,
     mut icons: Query<(&HudIcon, &mut ImageNode)>,
     player: Query<(&Transform, &Player)>,
     mut fps: Local<f32>,
     mut debug_timer: Local<f32>,
-    mut underwater_fade: Local<f32>,
     mut nodes: Query<(
         &HudPart,
         &mut Node,
@@ -260,8 +251,10 @@ pub fn update_hud(
         hotbar.label_timer = (hotbar.label_timer - dt).max(0.0);
     }
 
-    for (icon, mut image) in &mut icons { let index=HOTBAR[hotbar.page*9+icon.0].tile(Face::Side); if image.texture_atlas.as_ref().map(|a|a.index)!=Some(index) { if let Some(atlas)=image.texture_atlas.as_mut(){atlas.index=index;} } }
-    let target=if underwater.0 {0.35} else {0.0}; *underwater_fade+=(target-*underwater_fade)*(1.0-(-dt.min(0.1)*9.0).exp());
+    for (icon, mut image) in &mut icons {
+        let handle=&atlas.ui_tiles[HOTBAR[hotbar.page*9+icon.0].tile(Face::Side)];
+        if image.image!=*handle {image.image=handle.clone();}
+    }
     let idle_stick = Vec2::new(w * 0.13, h * 0.70);
     for (part, mut node, bg, border, vis) in &mut nodes {
         match *part {
@@ -278,8 +271,12 @@ pub fn update_hud(
             }
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x,r.max.y-16.0,r.max.x,r.max.y)); }
             HudPart::Page => place(&mut node,layout.page),
-            HudPart::Craft => { place(&mut node,layout.craft); if let Some(mut v)=vis { let want=if hotbar.survival {Visibility::Inherited} else {Visibility::Hidden};if *v!=want {*v=want;} } }
-            HudPart::Health => place(&mut node,Rect::new(200.0,38.0,w-12.0,64.0)),
+            HudPart::Craft | HudPart::Recipe | HudPart::Eat => {
+                let r=match *part {HudPart::Craft=>layout.craft,HudPart::Recipe=>layout.recipe,_=>layout.eat};place(&mut node,r);
+                if let Some(mut v)=vis {let want=if hotbar.survival{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
+            }
+            HudPart::Health => place(&mut node,Rect::new(8.0,72.0,w-8.0,94.0)),
+            HudPart::RecipeInfo=>place(&mut node,Rect::new(8.0,94.0,w-8.0,116.0)),
             HudPart::Jump => place(&mut node, layout.jump),
             HudPart::Fly => {
                 place(&mut node, layout.fly);
@@ -287,9 +284,9 @@ pub fn update_hud(
                 set_bg(
                     bg,
                     if flying {
-                        Color::srgba(0.2, 0.7, 0.3, 0.6)
+                        Color::srgb(0.19,0.48,0.25)
                     } else {
-                        Color::srgba(0.0, 0.0, 0.0, 0.35)
+                        Color::srgb(0.10,0.14,0.15)
                     },
                 );
             }
@@ -302,7 +299,7 @@ pub fn update_hud(
             }
             HudPart::Sprint => {
                 place(&mut node, layout.sprint);
-                set_bg(bg, Color::srgba(0.12, 0.12, 0.12, 0.48));
+                set_bg(bg, Color::srgb(0.10,0.14,0.15));
                 if let Some(mut v) = vis {
                     let want = if flying { Visibility::Hidden } else { Visibility::Inherited };
                     if *v != want { *v = want; }
@@ -328,12 +325,6 @@ pub fn update_hud(
                 place(&mut node, Rect::new(c.x - r, c.y - r, c.x + r, c.y + r));
                 set_bg(bg, Color::srgba(1.0, 1.0, 1.0, if stick.active { 0.45 } else { 0.12 }));
             }
-            HudPart::Water => {
-                set_bg(
-                    bg,
-                    Color::srgba(0.1, 0.25, 0.6, *underwater_fade),
-                );
-            }
             HudPart::Label => {
                 place(
                     &mut node,
@@ -341,7 +332,7 @@ pub fn update_hud(
                 );
             }
             HudPart::Debug => {
-                place(&mut node, Rect::new(36.0, 8.0, 536.0, 28.0));
+                place(&mut node, Rect::new(8.0, 5.0, w-8.0, 27.0));
             }
         }
     }
@@ -354,24 +345,30 @@ pub fn update_hud(
     for (part, mut text, mut color) in &mut texts {
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
-            HudPart::Health => { let n=if hotbar.survival {format!("Health {:.0}/20  •  Blocks {}/2",vitals.health,hotbar.page+1)} else {format!("Creative  •  Blocks {}/2",hotbar.page+1)};if text.0!=n {text.0=n;} }
+            HudPart::Health => {if refresh_debug || text.0.is_empty() {
+                let line=if hotbar.survival {format!("Health {:.0}/20 · Food {:.0}/20 · Air {:.0}/20 · {}/{}",vitals.health,vitals.hunger,vitals.oxygen,hotbar.page+1,PAGE_COUNT)}
+                else {format!("Creative · Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
+                if text.0!=line{text.0=line;}
+            }}
+            HudPart::RecipeInfo => {
+                let line=if !hotbar.survival {String::new()} else if let Some(r)=hotbar.selected_recipe(){
+                    let extra=r.extra.map(|(id,c)|format!(" + {c} {}",crate::blocks::Block::from_u8(id).name())).unwrap_or_default();
+                    format!("{} {}{} → {} {}",r.cost,crate::blocks::Block::from_u8(r.input).name(),extra,r.amount,crate::blocks::Block::from_u8(r.output).name())
+                } else {String::new()};
+                if text.0!=line{text.0=line;}
+            }
             HudPart::Label => {
-                let name = if hotbar.survival { let block=hotbar.block(); if let Some(r)=hotbar.recipes.iter().find(|r| r.input==block as u8) {format!("{} · {} → {} {}",block.name(),r.cost,r.amount,crate::blocks::Block::from_u8(r.output).name())} else {block.name().to_string()} } else {hotbar.block().name().to_string()};
-                if text.0 != name {
-                    text.0 = name;
-                }
-                let a = (hotbar.label_timer / 0.6).clamp(0.0, 1.0);
-                let want = Color::srgba(1.0, 1.0, 1.0, a);
-                if color.0 != want {
-                    color.0 = want;
-                }
+                let name=if hotbar.label_timer<=0.0 {String::new()} else if !hotbar.notice.is_empty(){hotbar.notice.clone()}else{hotbar.block().name().to_string()};
+                if text.0!=name{text.0=name;}
+                if color.0!=Color::WHITE{color.0=Color::WHITE;}
             }
             HudPart::Debug if refresh_debug => {
                 let t = tod.0;
                 let clock = ((t * 24.0 + 6.0) % 24.0) as i32;
                 let min = (((t * 24.0 + 6.0) % 1.0) * 60.0) as i32;
                 let line = format!(
-                    "XYZ {:.1} {:.1} {:.1}   {:.0} FPS   {:02}:{:02}{}",
+                    "{} · {:.0} {:.0} {:.0} · {:.0} FPS · {:02}:{:02}{}",
+                    world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),
                     pos.x,
                     pos.y,
                     pos.z,
@@ -402,8 +399,9 @@ mod layout_tests {
             let l=Layout::new(w,h);
             for r in l.slots {
                 assert!(r.min.x>=0.0 && r.max.x<=w && r.max.y<=h);
-                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft] {assert!(!overlaps(r,b));}
+                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat] {assert!(!overlaps(r,b));}
             }
         }
     }
 }
+

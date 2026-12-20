@@ -1,3 +1,13 @@
+# 0.7.0 — Frontier development update
+
+- Redesigned native launcher with world settings, instant pack locker, and versions page.
+- Three built-in packs; bounded behavior recipe and resource PNG imports.
+- 36 placeable blocks, four hotbar pages, 21 recipes, nutrition, oxygen and fall damage.
+- Deterministic continental oceans, nine biome types, new ore layers and tree variants.
+- Old worlds keep the legacy generator and their existing inventory serialization.
+- Separate icon textures, opaque water, safe graphics, bounded chunk uploads and fewer effects.
+- Isolated Classic 0.6 edition is built and tested from the previous release tag.
+
 # Changelog
 
 ## 0.6.0 — Launcher / Survival development update (CI pending)
@@ -23,3 +33,4 @@
 ## 0.4.0
 
 - Procedural voxel terrain, chunk meshing, touch controls, block interaction, persistence foundations, and Rhai startup scripts.
+

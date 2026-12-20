@@ -4,20 +4,9 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
-## Current release — 0.6.0
+## Frontier 0.7.0 source — build verification in progress
 
-This published Android update adds an Android launcher, local world slots, Creative and early Survival gameplay, and scoped behavior-pack recipe imports. See [launcher and compatibility details](LAUNCHER.md). The 0.6.0 APK is published on Releases after Android API 33 and 35 emulator checks.
-
-Current 0.6 source features:
-
-- Original procedural 3D terrain, multiple regions, material layers, and asynchronously generated chunk meshes.
-- 18 placeable blocks across two nine-slot hotbar pages; first-person movement, block placement, breaking, and Creative flight.
-- Early Survival: per-block inventory counts, resource collection and spending, basic recipes, health, hostile nighttime creatures, melee combat, and respawn.
-- Native Android launcher with six local named worlds, seeds, mode and graphics settings, ZIP backup and restore, and a public release-version selector.
-- Scoped data-only behavior pack imports for supported shapeless block recipes; see [compatibility limits](LAUNCHER.md).
-- Comfort and Low graphics profiles, dedicated UI texture, improved water transitions, capped remeshing, and touch control updates targeting flicker and frame pacing.
-- Local save/load of world edits; ARM64 and x86_64 Android packaging and automated emulator smoke tests.
-- Windows and Linux native compilation checks and core tests; desktop distributable packages remain planned.
+Android launcher Play / Locker / Versions, three instant built-in packs, imported supported data recipes and PNG block textures, isolated Classic 0.6 edition workflow, six local worlds, legacy/new terrain generation, 36 placeable blocks across four pages, nine biome types including broad oceans, food, oxygen, health, fall damage and 21 built-in recipes. New worlds default to Survival. Safe rendering uses independent HUD icon textures, flat opaque water and reduced rendering effects; physical Galaxy A16 testing is still required. See [launcher and pack compatibility](LAUNCHER.md).
 
 ## Get Voxelwild
 
@@ -100,3 +89,4 @@ The current prototype includes an early survival loop and simple hostile creatur
 ## License
 
 Project code: MIT. Third-party dependencies retain their respective licenses.
+

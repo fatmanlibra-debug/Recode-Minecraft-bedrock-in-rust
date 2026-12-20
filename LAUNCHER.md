@@ -1,21 +1,18 @@
-# Voxelwild 0.6.0 launcher and compatibility guide
+# Voxelwild 0.7 — launcher and content compatibility
 
-## Android launcher
+## Play
+Choose one of six worlds, name it, choose the seed, Creative or Survival, and Classic (0.6 terrain) or Frontier (0.7 continental terrain). New worlds default to Frontier Survival. Existing worlds lock their mode, seed and generator to preserve saves. Safe graphics is the default: separate opaque icon textures, no fullscreen translucent water overlay, no held-block draw or selection gizmos, no clouds or blended stars, fixed three-chunk view. Low and Adaptive are alternatives.
 
-Choose one of six local worlds, rename it, enter a 32-bit unsigned seed, choose Creative or Survival, and select fixed Comfort/Low or Adaptive graphics. Existing saves and new game sessions lock seed and mode. World 1 uses world.ron; other worlds use separate files. The version manager retrieves the actual public GitHub release catalog and offers manual downloads of published Android APK versions under the size limit; it does not automatically install or launch official Bedrock builds, or install multiple builds side by side.
+## Locker
+The built-in Trailcraft behavior pack adds recipes. Amber woodland and Coastal stone provide original texture palettes. Tap **Install & activate** to enable any built-in pack for that world; no network download is needed. Tap **Deactivate** to remove the override at next launch. Imported packs can be deleted from all worlds. Multiple packs are applied in locker order; the last resource override for a tile wins.
 
-Export a world (up to 16 MB) as a ZIP backup containing its profile and RON save, and restore it only into an unused slot. Imported pack metadata is not included; re-import and enable packs as needed. The Rust engine validates RON on game launch.
+Use **Import behavior or resource pack** to select a local unencrypted .mcpack or .zip with a root Bedrock format-2 manifest. Supported data: shapeless crafting-table recipes with one or two recognized block types, bounded counts and a known block result. Supported textures: recognized PNG names under textures/blocks/ (16–512 square; converted to canonical opaque 16×16 pixels); water uses a flat average color for stability. Does not execute scripts, custom entities, functions, custom block definitions, nested .mcaddons, arbitrary atlas mappings or unsupported APIs. The import rejects unsafe archive paths and expanded archives over the bounded limit. Imported packs with no supported content are rejected.
 
-## Behavior packs
+## Versions
+Versions lists real public Voxelwild releases. Android requires user confirmation for APK installation and may reject standard-app downgrades or different signatures. The Classic 0.6.0 edition is built from the pinned 0.6 tag, with a separate application ID and save directory. Once its separately gated release is available, select **Open or install Classic edition**. After one Android installation, it launches from the Versions page. It does not overwrite Frontier or share save files. Do not put a newer save into the Classic app. Export important worlds before changing editions.
 
-Import an unencrypted ZIP-format .mcpack or .zip with a root Bedrock format-2 manifest.json and data module. Imports are bounded, data-only and never extracted or executed. The launcher stores supported recipe metadata and enables it per world. Supported subset: minecraft:recipe_shapeless, crafting_table tag, one kind of known block (total 1–64), one known block result (1–64), no metadata variants. Grass block, dirt, stone, cobblestone, sand, oak log/leaves/planks, brick block, snow, coal/iron ore, gravel, clay, sandstone, deepslate (mapped to slate), copper ore and moss block are recognized. Unknown recipes, custom blocks, entities, scripts, functions, resource packs and nested .mcaddon bundles are not supported. Packs with no supported recipes cannot be enabled. Imported recipes are validated again in Rust. Select an ingredient and press CRAFT or C to craft the first affordable recipe. Creative does not spend materials.
+## Controls
+Survival: collect resources, switch the four hotbar pages with BLOCKS or Q; select an input block; RECIPE/R cycles recipes; MAKE/C crafts. EAT/H consumes gathered berry bush items. Jump to swim; sprint consumes more food. Health, food, air and biome appear on the HUD. Creative ignores inventory spending and allows flight. Use the Safe graphics profile first on low-end phones.
 
-## Gameplay
-
-Q / BLOCKS switches between two nine-slot pages. Creative has unlimited blocks and flying. Survival has per-block material counts, mining, placement that spends inventory, crafting, 20 health, capped nighttime creatures, melee combat and respawn. Creature graphics and navigation are basic. No full crafting grid, hunger, progression, multiplayer or universal pack compatibility yet.
-
-## Rendering and quality
-
-A single-mip UI atlas, non-overlapping hotbar and movement controls, smoother water transitions, capped remeshing and stale-result rejection target the reported flickering and frame pacing. Comfort and Low use fixed distances. Some newly generated terrain materials change; edited blocks keep their original IDs. Physical Galaxy A16 testing remains required.
-
-Android CI verifies the launcher, native game foreground, logs and 2,000,000,000-byte APK limit. Publishing requires both emulator tests. A source commit is not a verified APK. Debug builds may use different signatures; Android may reject an update. Do not uninstall a saved world without a backup.
+## Test status
+The Android workflow only publishes after Android 13 and 15 smoke tests. Tests activate Trailcraft in the native locker, confirm its recipe and the Frontier Survival profile in the game's launch settings, launch the game, and retain screenshots. Physical-device flicker and FPS remain separately unverified.

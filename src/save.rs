@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::window::AppLifecycle;
 use serde::{Deserialize, Serialize};
 
-use crate::blocks::Block;
+use crate::blocks::{Block,BLOCK_COUNT,PAGE_COUNT};
 use crate::player::{Hotbar, InitialState, Player, SpawnPoint};
 use crate::sky::TimeOfDay;
 use crate::world::VoxelWorld;
@@ -27,6 +27,9 @@ struct SaveData {
     #[serde(default)] page: usize,
     #[serde(default)] inventory: [u16; 21],
     #[serde(default = "full_health")] health: f32,
+    #[serde(default = "full_health")] hunger: f32,
+    #[serde(default)] generator: u8,
+    #[serde(default)] inventory_extra: [u16;18],
 }
 
 fn full_health() -> f32 { 20.0 }
@@ -49,12 +52,17 @@ fn load(config: &LaunchConfig) -> Option<SaveData> {
 pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     let save = load(&config);
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
-    let mut world = VoxelWorld::new(seed);
+    // Old RON saves omit generator and therefore always regenerate legacy terrain.
+    let generator=save.as_ref().map(|s|s.generator.min(1)).unwrap_or(config.generator);
+    let mut world = VoxelWorld::new(seed,generator);
     let spawn = world.find_spawn();
     let init = if let Some(s) = save {
         for (p, b) in &s.edits {
             world.add_edit(IVec3::new(p[0], p[1], p[2]), Block::from_u8(*b));
         }
+        let mut inventory=[0;BLOCK_COUNT];
+        inventory[..21].copy_from_slice(&s.inventory.map(|n|n.min(999)));
+        inventory[21..].copy_from_slice(&s.inventory_extra.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -62,7 +70,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: s.slot,
             time: if s.time.is_finite() { s.time.rem_euclid(1.0) } else {0.2},
             flying: s.flying && !config.survival,
-            page: s.page.min(1), inventory: s.inventory.map(|n| n.min(999)), health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
+            page: s.page.min(PAGE_COUNT-1), inventory, health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
+            hunger:if s.hunger.is_finite(){s.hunger.clamp(0.0,20.0)}else{20.0},
         }
     } else {
         InitialState {
@@ -72,7 +81,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: 0,
             time: 0.2,
             flying: false,
-            page: 0, inventory: [0;21], health: 20.0,
+            page: 0, inventory: [0;BLOCK_COUNT], health: 20.0,hunger:20.0,
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -108,8 +117,9 @@ fn write_save(
         flying: p.flying,
         edits: world.all_edits(),
         page: hotbar.page,
-        inventory: hotbar.inventory,
-        health: vitals.health,
+        inventory: hotbar.inventory[..21].try_into().expect("legacy inventory length"),
+        inventory_extra: hotbar.inventory[21..].try_into().expect("new inventory length"),
+        health: vitals.health, hunger:vitals.hunger, generator:world.generator,
     };
     let path = config.world_path();
     if let Some(parent) = path.parent() {
@@ -147,8 +157,9 @@ pub fn autosave(
             now = true;
         }
     }
-    if now || *timer > 20.0 {
+    if now || *timer > 10.0 {
         *timer = 0.0;
         write_save(&world, &player, &hotbar, &tod, &config, &vitals);
     }
 }
+

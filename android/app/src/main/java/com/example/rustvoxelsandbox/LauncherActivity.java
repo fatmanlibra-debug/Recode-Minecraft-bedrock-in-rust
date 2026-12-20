@@ -5,6 +5,11 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -30,7 +35,15 @@ public final class LauncherActivity extends Activity {
     private static final String API = "https://api.github.com/repos/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases?per_page=30";
     private static final String RELEASES = "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases";
     private SharedPreferences prefs;
-    private Spinner worlds, modes, graphics, builds;
+    private Spinner worlds, modes, graphics, generation;
+    private LinearLayout playPage, lockerPage, versionsPage, packList;
+    private ScrollView scroll;
+    private Button playTab,lockerTab,versionsTab;
+    private boolean busy=false;
+    private int activeTab=0;
+    private static final String LEGACY_PACKAGE="com.voxelwild.legacy06";
+    private static final String LEGACY="https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6";
+    private static final int INK=0xff121a1e, PANEL=0xff1e2b30, EDGE=0xff3d5054, TEXT=0xffe7eee9, MUTED=0xffa4b8b7, ACCENT=0xffacd18d;
     private EditText name, seed;
     private TextView details, status;
     private Button play;
@@ -42,74 +55,137 @@ public final class LauncherActivity extends Activity {
         prefs = getSharedPreferences("launcher_v1", MODE_PRIVATE);
         try { packs = new JSONArray(prefs.getString("packs", "[]")); } catch (Exception ignored) {}
         current = Math.max(0, Math.min(SLOTS - 1, prefs.getInt("slot", 0)));
+        ensureBuiltins();
         buildUi();
         readWorld();
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
-    private TextView label(String text, int sp) {
-        TextView v = new TextView(this); v.setText(text); v.setTextSize(sp);
-        v.setTextColor(Color.rgb(233, 239, 226)); return v;
+    private GradientDrawable background(int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        if(stroke!=0)d.setStroke(dp(1),stroke);return d;
     }
-    private void addLabel(LinearLayout root, String text) {
-        TextView v = label(text, 14); v.setPadding(0,dp(12),0,dp(4)); root.addView(v);
+    private TextView label(String text,int sp){
+        TextView v=new TextView(this);v.setText(text);v.setTextSize(sp);v.setTextColor(TEXT);v.setLineSpacing(dp(2),1.0f);return v;
     }
-    private Spinner spinner(LinearLayout root, String[] items) {
-        Spinner s = new Spinner(this);
-        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,items);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        s.setAdapter(a); root.addView(s); return s;
+    private void addLabel(LinearLayout root,String text){
+        TextView v=label(text,14);v.setTextColor(MUTED);v.setPadding(0,dp(13),0,dp(5));root.addView(v);
     }
-    private EditText field(LinearLayout root, String hint) {
-        EditText v=new EditText(this); v.setSingleLine(); v.setHint(hint);
-        v.setTextColor(Color.WHITE); v.setHintTextColor(Color.LTGRAY); root.addView(v); return v;
+    private TextView heading(LinearLayout root,String text,int sp){
+        TextView v=label(text,sp);v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);v.setPadding(0,dp(8),0,dp(8));root.addView(v);return v;
     }
-    private Button button(LinearLayout root, String text, View.OnClickListener listener) {
-        Button b=new Button(this); b.setText(text); b.setAllCaps(false); b.setMinHeight(dp(48));
-        b.setOnClickListener(listener); root.addView(b); return b;
+    private LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    private LinearLayout card(LinearLayout parent){
+        LinearLayout v=vertical();v.setBackground(background(PANEL,EDGE,10));v.setPadding(dp(14),dp(10),dp(14),dp(14));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(10),0,dp(3));parent.addView(v,lp);return v;
     }
-    private String key(String suffix) { return "world_" + current + "_" + suffix; }
-    private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true); scroll.setBackgroundColor(Color.rgb(24,33,28));
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22),dp(20),dp(22),dp(26)); scroll.addView(root);
-        TextView title=label("Voxelwild",32); title.setTypeface(null,1); root.addView(title);
-        root.addView(label("Game launcher · local worlds and packs",16));
-        addLabel(root,"Game version");
-        builds=spinner(root,new String[]{"Installed Voxelwild " + "0.6.0",
-            "Browse Voxelwild updates and previous builds"});
-        addLabel(root,"World");
-        String[] names = new String[SLOTS];
-        for (int i=0;i<SLOTS;i++) names[i] = "World " + (i+1);
-        worlds=spinner(root,names); worlds.setSelection(current);
-        name=field(root,"World name");
-        seed=field(root,"World seed (0–4294967295)");
-        seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        addLabel(root,"Game mode");
-        modes=spinner(root,new String[]{"Creative — unlimited blocks","Survival — collect and spend blocks"});
-        addLabel(root,"Graphics");
-        graphics=spinner(root,new String[]{"Comfort — fixed 3-chunk distance","Low — fixed 2-chunk distance","Adaptive — variable distance"});
-        details=label("",15); root.addView(details);
-        button(root,"Import behavior pack (.mcpack / .zip)",v -> openPack());
-        button(root,"Manage packs for this world",v -> choosePacks());
-        play=button(root,"PLAY WORLD",v -> launch());
-        button(root,"Version manager / update downloads",v -> versionManager());
-        button(root,"Export world backup",v -> exportWorld());
-        button(root,"Restore backup into empty world",v -> restoreWorld());
-        status=label("",14); root.addView(status);
-        worlds.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> a, View v,int position,long id) {
-                if(position!=current) { if(!saveWorld()) { worlds.setSelection(current); return; } current=position; readWorld(); }
-            }
-            public void onNothingSelected(AdapterView<?> a) {}
+    private Spinner spinner(LinearLayout root,String[] items){
+        Spinner s=new Spinner(this);
+        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,items);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);s.setMinimumHeight(dp(48));root.addView(s);return s;
+    }
+    private EditText field(LinearLayout root,String hint){
+        EditText v=new EditText(this);v.setSingleLine();v.setHint(hint);v.setTextColor(TEXT);v.setHintTextColor(MUTED);v.setMinimumHeight(dp(48));root.addView(v);return v;
+    }
+    private Button button(LinearLayout root,String text,View.OnClickListener listener){
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(TEXT);b.setTextSize(15);b.setBackground(background(0xff2b3c40,EDGE,8));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,0);root.addView(b,lp);return b;
+    }
+    private void primary(Button b){b.setBackground(background(ACCENT,0,8));b.setTextColor(INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}
+    private String key(String suffix){return "world_"+current+"_"+suffix;}
+    private boolean locked(){return worldSave().exists()||prefs.getBoolean(key("launched"),false);}
+    private void showTab(int tab){
+        activeTab=tab;playPage.setVisibility(tab==0?View.VISIBLE:View.GONE);lockerPage.setVisibility(tab==1?View.VISIBLE:View.GONE);versionsPage.setVisibility(tab==2?View.VISIBLE:View.GONE);
+        Button[] tabs={playTab,lockerTab,versionsTab};for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==tab?INK:TEXT);tabs[i].setBackground(background(i==tab?ACCENT:PANEL,EDGE,8));}
+        if(tab==1)refreshLocker();
+        scroll.post(()->scroll.scrollTo(0,0));
+    }
+    private void buildUi(){
+        LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(16),dp(16),dp(16),dp(12));
+        TextView title=heading(outer,"VOXELWILD",28);title.setLetterSpacing(0.08f);
+        TextView version=label("Frontier / 0.7.0",14);version.setTextColor(ACCENT);outer.addView(version);
+        LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);
+        playTab=button(tabs,"Play",v->showTab(0));lockerTab=button(tabs,"Locker",v->showTab(1));versionsTab=button(tabs,"Versions",v->showTab(2));
+        for(Button b:new Button[]{playTab,lockerTab,versionsTab}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(8),dp(2),dp(8));b.setLayoutParams(lp);}
+        outer.addView(tabs);scroll=new ScrollView(this);scroll.setFillViewport(true);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout content=vertical();scroll.addView(content);
+        playPage=vertical();lockerPage=vertical();versionsPage=vertical();content.addView(playPage);content.addView(lockerPage);content.addView(versionsPage);
+        LinearLayout worldCard=card(playPage);heading(worldCard,"Your worlds",22);
+        String[] names=new String[SLOTS];for(int i=0;i<SLOTS;i++)names[i]="World "+(i+1);
+        worlds=spinner(worldCard,names);worlds.setSelection(current);
+        name=field(worldCard,"World name");details=label("",14);details.setTextColor(MUTED);worldCard.addView(details);
+        play=button(worldCard,"PLAY WORLD",v->launch());primary(play);
+        LinearLayout settings=card(playPage);heading(settings,"World settings",18);
+        addLabel(settings,"Seed");seed=field(settings,"0–4294967295");seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        addLabel(settings,"Game mode");modes=spinner(settings,new String[]{"Creative — unlimited blocks","Survival — collect, craft and eat"});
+        addLabel(settings,"World generation");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)"});
+        addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Safe — calm HUD, fixed distance","Low — 2-chunk view","Adaptive — performance scaling"});
+        button(settings,"World packs",v->showTab(1));
+        LinearLayout backup=card(playPage);heading(backup,"World backup",18);
+        button(backup,"Export world backup",v->exportWorld());button(backup,"Restore into empty world",v->restoreWorld());
+        heading(lockerPage,"Pack locker",23);lockerPage.addView(label("Install a pack for the selected world. Your supported changes apply at the next launch.",15));
+        button(lockerPage,"Import behavior or resource pack",v->openPack());packList=vertical();lockerPage.addView(packList);
+        heading(versionsPage,"Game versions",23);LinearLayout currentCard=card(versionsPage);
+        heading(currentCard,"Frontier 0.7.0",19);currentCard.addView(label("Current installed edition. New worlds can also use the classic terrain generator.",15));
+        primary(button(currentCard,"Play current edition",v->showTab(0)));
+        LinearLayout classic=card(versionsPage);heading(classic,"Classic 0.6.0",19);
+        classic.addView(label("A separate legacy engine edition with its own worlds. Install once, then launch it from here. Android asks for confirmation.",15));
+        button(classic,"Open or install Classic edition",v->openLegacy());
+        button(versionsPage,"Browse all published APK versions",v->versionManager());
+        TextView caveat=label("Old standard APKs may not install over a newer version. Keep backups and do not uninstall to force a downgrade.",14);caveat.setTextColor(MUTED);versionsPage.addView(caveat);
+        status=label("",14);status.setTextColor(ACCENT);outer.addView(status);setContentView(outer);
+        worlds.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> a,View v,int position,long id){if(position!=current){if(busy||!saveWorld()){worlds.setSelection(current);return;}current=position;readWorld();}}
+            public void onNothingSelected(AdapterView<?> a){}
         });
-        builds.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> a,View v,int p,long id) {
-                if(p==1) { versionManager(); builds.setSelection(0); }
+        showTab(0);
+    }
+    private void openLegacy(){
+        try{Intent launch=getPackageManager().getLaunchIntentForPackage(LEGACY_PACKAGE);if(launch!=null){startActivity(launch);return;}}
+        catch(Exception ignored){}
+        new AlertDialog.Builder(this).setTitle("Classic 0.6.0 edition")
+            .setMessage("The separate APK is published only after its own tests pass. Open its release page to install it. It will not replace Frontier or share its save files.")
+            .setPositiveButton("Open Classic release",(d,w)->browse(LEGACY)).setNegativeButton("Cancel",null).show();
+    }
+    private JSONArray recipesOf(JSONObject p){JSONArray a=p.optJSONArray("recipes");return a==null?new JSONArray():a;}
+    private JSONObject texturesOf(JSONObject p){JSONObject a=p.optJSONObject("textures");return a==null?new JSONObject():a;}
+    private boolean supported(JSONObject p){return recipesOf(p).length()>0||texturesOf(p).length()>0||p.optInt("palette",0)>0;}
+    private void ensureBuiltins(){
+        try{
+            // Persisted IDs remain stable across app upgrades. All content is original project data.
+            String[][] items={{"builtin:trailcraft","Trailcraft","behavior","4,2,27,2;8,1,37,1,13,1;15,2,3,1"},{"builtin:autumn","Amber woodland","resource","1"},{"builtin:coastal","Coastal stone","resource","2"}};
+            for(String[] it:items){boolean found=false;for(int i=0;i<packs.length();i++)if(it[0].equals(packs.getJSONObject(i).optString("uuid")))found=true;if(found)continue;
+                JSONObject p=new JSONObject();p.put("uuid",it[0]);p.put("name",it[1]);p.put("kind",it[2]);p.put("builtin",true);JSONArray recipes=new JSONArray();
+                if("behavior".equals(it[2]))for(String recipe:it[3].split(";"))recipes.put(recipe);else p.put("palette",Integer.parseInt(it[3]));
+                p.put("recipes",recipes);packs.put(p);
             }
-            public void onNothingSelected(AdapterView<?> a) {}
-        });
-        setContentView(scroll);
+            prefs.edit().putString("packs",packs.toString()).commit();
+        }catch(Exception e){android.util.Log.w("Voxelwild","Could not initialize built-in locker",e);}
+    }
+    private void refreshLocker(){
+        if(packList==null)return;packList.removeAllViews();
+        Set<String> active=enabledPacks();
+        for(int i=0;i<packs.length();i++){
+            JSONObject p=packs.optJSONObject(i);if(p==null)continue;String id=p.optString("uuid");boolean on=active.contains(id);
+            LinearLayout c=card(packList);heading(c,p.optString("name"),18);
+            String type=p.optString("kind",texturesOf(p).length()>0?"resource":"behavior");
+            TextView tag=label((p.optBoolean("builtin")?"Built-in • ":"Imported • ")+type+(on?" • Active":""),14);tag.setTextColor(ACCENT);c.addView(tag);
+            String info=p.optInt("palette",0)>0?"Original texture color palette.":recipesOf(p).length()+" recipes · "+texturesOf(p).length()+" texture tiles";
+            c.addView(label(info,15));
+            Button toggle=button(c,on?"Deactivate":p.optBoolean("builtin")?"Install & activate":"Activate",v->togglePack(id));if(!on&&supported(p))primary(toggle);toggle.setEnabled(supported(p)&&!busy);
+            if(!p.optBoolean("builtin"))button(c,"Remove from locker",v->removePack(id));
+        }
+    }
+    private void togglePack(String id){
+        if(busy)return;Set<String> active=enabledPacks();boolean on=active.contains(id);
+        if(on)active.remove(id);else active.add(id);
+        if(prefs.edit().putStringSet(key("packs"),active).commit()){refreshDetails();refreshLocker();status.setText(on?"Pack deactivated":"Pack installed and active for this world");}
+    }
+    private void removePack(String id){
+        if(busy)return;
+        new AlertDialog.Builder(this).setTitle("Remove pack?").setMessage("The imported content will be removed from all worlds. Existing placed blocks remain.")
+          .setPositiveButton("Remove",(d,w)->{try{JSONArray next=new JSONArray();for(int i=0;i<packs.length();i++){JSONObject p=packs.getJSONObject(i);if(!id.equals(p.optString("uuid")))next.put(p);}
+              SharedPreferences.Editor e=prefs.edit().putString("packs",next.toString());for(int slot=0;slot<SLOTS;slot++){String k="world_"+slot+"_packs";Set<String> a=new HashSet<>(prefs.getStringSet(k,Collections.emptySet()));a.remove(id);e.putStringSet(k,a);}if(e.commit()){packs=next;refreshDetails();refreshLocker();}
+          }catch(Exception ex){status.setText("Removal failed: "+ex.getMessage());}}).setNegativeButton("Cancel",null).show();
     }
     private File worldSave() {
         return new File(getFilesDir(), current==0 ? "world.ron" : "world_" + current + ".ron");
@@ -118,7 +194,9 @@ public final class LauncherActivity extends Activity {
         name.setText(prefs.getString(key("name"),"World " + (current+1)));
         seed.setText(prefs.getString(key("seed"),String.valueOf(20260L + current * 7919L)));
         seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
-        modes.setSelection(prefs.getInt(key("mode"),0)==1?1:0);
+        modes.setSelection(prefs.getInt(key("mode"),locked()?0:1)==1?1:0);
+        generation.setSelection(prefs.getInt(key("generator"),locked()?0:1)==1?1:0);
+        generation.setEnabled(!locked());
         // Changing an existing world between creative and survival would invalidate inventory semantics.
         modes.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
         graphics.setSelection(Math.min(2,Math.max(0,prefs.getInt(key("graphics"),0))));
@@ -132,12 +210,12 @@ public final class LauncherActivity extends Activity {
         catch(NumberFormatException e){status.setText("Seed must be a whole number from 0 to 4294967295.");return false;}
         return prefs.edit().putInt("slot",current).putString(key("name"),n)
             .putString(key("seed"),s).putInt(key("mode"),modes.getSelectedItemPosition())
-            .putInt(key("graphics"),graphics.getSelectedItemPosition()).commit();
+            .putInt(key("graphics"),graphics.getSelectedItemPosition()).putInt(key("generator"),generation.getSelectedItemPosition()).commit();
     }
     private Set<String> enabledPacks() { return new HashSet<>(prefs.getStringSet(key("packs"),Collections.emptySet())); }
     private void refreshDetails() {
-        details.setText((worldSave().exists()?"Saved world · seed and mode locked":"New world · choose seed and mode")
-            + "\nBehavior packs: " + enabledPacks().size() + " enabled / " + packs.length() + " imported");
+        details.setText((locked()?"Saved world · seed, generation and mode locked":"New world · choose terrain and mode")
+            + "\nPacks: " + enabledPacks().size() + " active · " + packs.length() + " available");
     }
     private void versionManager() {
         status.setText("Loading version history…");
@@ -147,7 +225,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.6");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.7");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}
@@ -192,7 +270,7 @@ public final class LauncherActivity extends Activity {
         try{
             JSONObject meta=new JSONObject();
             meta.put("format",1);meta.put("name",name.getText().toString().trim());
-            meta.put("seed",seed.getText().toString().trim());meta.put("mode",modes.getSelectedItemPosition());
+            meta.put("seed",seed.getText().toString().trim());meta.put("mode",modes.getSelectedItemPosition());meta.put("generator",generation.getSelectedItemPosition());
             exportProfile=meta.toString();exportFile=worldSave();
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/zip");
@@ -253,7 +331,7 @@ public final class LauncherActivity extends Activity {
                 try{output=atomic.startWrite();output.write(world);atomic.finishWrite(output);}
                 catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
                 String k="world_"+slot+"_";
-                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
+                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",Math.max(0,Math.min(1,meta.optInt("generator",0)))).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
                 runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);readWorld();status.setText("Backup restored into an unused slot.");});
             }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
         }).start();
@@ -270,7 +348,7 @@ public final class LauncherActivity extends Activity {
         if(request==RESTORE_WORLD){readBackup(data.getData());return;}
         if(request!=PICK_PACK)return;
         Uri uri=data.getData();
-        play.setEnabled(false); worlds.setEnabled(false); status.setText("Reading pack…");
+        busy=true;play.setEnabled(false); worlds.setEnabled(false); status.setText("Reading pack…");
         new Thread(() -> {
             try {
                 JSONObject pack=inspectPack(uri);
@@ -281,13 +359,13 @@ public final class LauncherActivity extends Activity {
                         if(next.length()>=32)throw new IOException("Pack library is limited to 32 imports.");
                         next.put(pack); if(!prefs.edit().putString("packs",next.toString()).commit())throw new IOException("Could not save pack library.");
                         packs=next; Set<String> enabled=enabledPacks();
-                        if(pack.getJSONArray("recipes").length()>0)enabled.add(id);else enabled.remove(id);
+                        if(supported(pack))enabled.add(id);else enabled.remove(id);
                         prefs.edit().putStringSet(key("packs"),enabled).apply(); refreshDetails();
-                        status.setText("Imported "+pack.getString("name")+": "+pack.getJSONArray("recipes").length()+" supported recipes. Other content is not executed.");
+                        status.setText("Imported "+pack.getString("name")+": "+recipesOf(pack).length()+" recipes, "+texturesOf(pack).length()+" textures. Supported content is active.");refreshLocker();
                     } catch(Exception e){status.setText("Import failed: "+e.getMessage());}
-                    play.setEnabled(true); worlds.setEnabled(true);
+                    busy=false;play.setEnabled(true); worlds.setEnabled(true);refreshLocker();
                 });
-            } catch(Exception e){runOnUiThread(() -> {status.setText("Import rejected: "+e.getMessage());play.setEnabled(true); worlds.setEnabled(true);});}
+            } catch(Exception e){runOnUiThread(() -> {status.setText("Import rejected: "+e.getMessage());busy=false;play.setEnabled(true); worlds.setEnabled(true);refreshLocker();});}
         }).start();
     }
     private static byte[] limitedRead(InputStream input,int max) throws IOException {
@@ -302,7 +380,7 @@ public final class LauncherActivity extends Activity {
             bytes=limitedRead(input,MAX_PACK);
         }
         JSONObject manifest=null;
-        JSONArray recipes=new JSONArray();
+        JSONArray recipes=new JSONArray(); JSONObject textures=new JSONObject();
         int total=0,entries=0;
         try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(bytes))){
             ZipEntry entry;
@@ -318,6 +396,9 @@ public final class LauncherActivity extends Activity {
                 if(path.equals("manifest.json")){
                     if(manifest!=null)throw new IOException("Duplicate manifest.");
                     manifest=new JSONObject(new String(content,StandardCharsets.UTF_8));
+                }else if(path.startsWith("textures/blocks/")&&path.endsWith(".png")){
+                    int tile=textureTile(path.substring("textures/blocks/".length(),path.length()-4));
+                    if(tile>=0){String rgb=decodeTexture(content);if(rgb!=null)textures.put(String.valueOf(tile),rgb);}
                 }else if(path.startsWith("recipes/")&&path.endsWith(".json")&&recipes.length()<128){
                     try { String recipe=parseRecipe(new JSONObject(new String(content,StandardCharsets.UTF_8)));if(recipe!=null)recipes.put(recipe); }
                     catch(Exception ignored){}
@@ -330,26 +411,31 @@ public final class LauncherActivity extends Activity {
         String title=h.optString("name","").trim();
         if(title.isEmpty()||title.length()>120)throw new IOException("Missing or invalid pack name.");
         JSONArray modules=manifest.getJSONArray("modules");
-        boolean isData=false; for(int i=0;i<modules.length();i++)if("data".equals(modules.getJSONObject(i).optString("type")))isData=true;
-        if(!isData)throw new IOException("This is not a data behavior pack.");
-        JSONObject result=new JSONObject();result.put("uuid",uuid);result.put("name",title);result.put("recipes",recipes);return result;
+        boolean isData=false,isResource=false;
+        for(int i=0;i<modules.length();i++){String type=modules.getJSONObject(i).optString("type");if("data".equals(type))isData=true;else if("resources".equals(type))isResource=true;}
+        if(!isData&&!isResource)throw new IOException("Expected a data or resources module. Script packs are unsupported.");
+        if(!isData)recipes=new JSONArray();if(!isResource)textures=new JSONObject();
+        if(recipes.length()==0&&textures.length()==0)throw new IOException("No supported recipe or block texture found. Scripts and custom entities are not loaded.");
+        JSONObject result=new JSONObject();result.put("uuid",uuid);result.put("name",title);result.put("recipes",recipes);result.put("textures",textures);
+        result.put("kind",isData&&isResource?"combined":isData?"behavior":"resource");return result;
     }
-    // Only single-kind shapeless block recipes with a single block result are supported.
+    // Only one- or two-kind shapeless block recipes with a single block result are supported.
     private static String parseRecipe(JSONObject root)throws Exception {
         JSONObject recipe=root.optJSONObject("minecraft:recipe_shapeless");if(recipe==null)return null;
         JSONArray tags=recipe.optJSONArray("tags");boolean crafting=false;
         if(tags!=null)for(int i=0;i<tags.length();i++)if("crafting_table".equals(tags.getString(i)))crafting=true;
         if(!crafting)return null;
         JSONArray in=recipe.getJSONArray("ingredients"); if(in.length()<1||in.length()>9)return null;
-        int item=0,count=0;
+        int item=0,count=0,extra=0,extraCount=0;
         for(int i=0;i<in.length();i++){
             JSONObject obj=in.getJSONObject(i);int v=blockId(obj.optString("item"));int c=obj.optInt("count",1);
-            if(obj.has("data")||v==0||c<1||c>64||(item!=0&&item!=v))return null;item=v;count+=c;
+            if(obj.has("data")||v==0||c<1||c>64)return null;
+            if(item==0||item==v){item=v;count+=c;}else if(extra==0||extra==v){extra=v;extraCount+=c;}else return null;
         }
         JSONObject out=recipe.optJSONObject("result");if(out==null||out.has("data"))return null;
         int output=blockId(out.optString("item")),amount=out.optInt("count",1);
-        if(output==0||item==output||count>64||amount<1||amount>64)return null;
-        return item+","+count+","+output+","+amount;
+        if(output==0||item==output||extra==output||count>64||extraCount>64||amount<1||amount>64)return null;
+        return item+","+count+","+output+","+amount+(extra==0?"":","+extra+","+extraCount);
     }
     private static int blockId(String id) {
         switch(id){
@@ -362,37 +448,50 @@ public final class LauncherActivity extends Activity {
             case "minecraft:gravel": return 15; case "minecraft:clay": return 16;
             case "minecraft:sandstone": return 17; case "minecraft:deepslate": return 18;
             case "minecraft:copper_ore": return 19; case "minecraft:moss_block": return 20;
+            case "minecraft:spruce_log": return 21;case "minecraft:spruce_leaves":return 22;
+            case "minecraft:birch_log":return 23;case "minecraft:birch_leaves":return 24;case "minecraft:spruce_planks":return 25;case "minecraft:birch_planks":return 26;
+            case "minecraft:stone_bricks":return 27;case "minecraft:basalt":return 29;case "minecraft:granite":return 30;
+            case "minecraft:gold_ore":return 31;case "minecraft:quartz_ore":return 32;case "minecraft:amethyst_block":return 33;
+            case "minecraft:ice":return 34;case "minecraft:packed_ice":return 35;case "minecraft:terracotta":return 36;case "minecraft:glowstone":return 37;
             default:return 0;
         }
     }
-    private void choosePacks() {
-        if(packs.length()==0){status.setText("Import a pack first.");return;}
-        String[] names=new String[packs.length()]; boolean[] selected=new boolean[packs.length()];
-        Set<String> chosen=enabledPacks();
-        for(int i=0;i<names.length;i++){JSONObject p=packs.optJSONObject(i);names[i]=p.optString("name")+" ("+p.optJSONArray("recipes").length()+" recipes)";selected[i]=chosen.contains(p.optString("uuid"));}
-        new AlertDialog.Builder(this).setTitle("Behavior packs for this world")
-            .setMultiChoiceItems(names,selected,(dialog,i,on)->selected[i]=on)
-            .setPositiveButton("Save",(dialog,which)->{
-                Set<String> next=new HashSet<>();
-                for(int i=0;i<selected.length;i++)if(selected[i]&&packs.optJSONObject(i).optJSONArray("recipes").length()>0)next.add(packs.optJSONObject(i).optString("uuid"));
-                prefs.edit().putStringSet(key("packs"),next).apply();refreshDetails();
-            }).setNegativeButton("Cancel",null).show();
+    private static int textureTile(String name){
+        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"}};
+        for(int i=0;i<known.length;i++)for(String k:known[i])if(k.equals(name))return i;
+        return -1;
+    }
+    private static String decodeTexture(byte[] content){
+        // Only PNG, square, bounded dimensions. The game gets canonical opaque 16x16 RGB, never paths or executable data.
+        if(content.length<24||(content[0]&255)!=137||content[1]!=80||content[2]!=78||content[3]!=71)return null;
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(content,0,content.length,bounds);
+        if(bounds.outWidth!=bounds.outHeight||bounds.outWidth<16||bounds.outWidth>512)return null;
+        Bitmap b=BitmapFactory.decodeByteArray(content,0,content.length);if(b==null)return null;
+        Bitmap scaled=null;try{scaled=Bitmap.createScaledBitmap(b,16,16,false);StringBuilder out=new StringBuilder(1536);
+            char[] hex="0123456789abcdef".toCharArray();for(int y=0;y<16;y++)for(int x=0;x<16;x++){int p=scaled.getPixel(x,y);for(int shift:new int[]{16,8,0}){int v=(p>>shift)&255;out.append(hex[v>>4]).append(hex[v&15]);}}
+            return out.toString();
+        }finally{if(scaled!=null&&scaled!=b)scaled.recycle();b.recycle();}
     }
     private void launch() {
-        if(!saveWorld())return;
+        if(busy||!saveWorld())return;
         try {
             StringBuilder config=new StringBuilder();
             config.append("slot=").append(current).append('\n')
                   .append("seed=").append(seed.getText().toString().trim()).append('\n')
                   .append("survival=").append(modes.getSelectedItemPosition()==1?1:0).append('\n')
-                  .append("graphics=").append(graphics.getSelectedItemPosition()).append('\n');
-            Set<String> active=enabledPacks();int count=0;
+                  .append("graphics=").append(graphics.getSelectedItemPosition()).append('\n')
+                  .append("generator=").append(generation.getSelectedItemPosition()).append('\n');
+            Set<String> active=enabledPacks();int count=0,palette=0;TreeMap<Integer,String> tiles=new TreeMap<>();
             for(int i=0;i<packs.length();i++){
                 JSONObject p=packs.getJSONObject(i);
                 if(!active.contains(p.getString("uuid")))continue;
-                JSONArray recipes=p.getJSONArray("recipes");
+                JSONArray recipes=recipesOf(p);
                 for(int j=0;j<recipes.length()&&count<128;j++,count++)config.append("recipe=").append(recipes.getString(j)).append('\n');
+                if(p.optInt("palette",0)>0)palette=p.optInt("palette");
+                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<40&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
             }
+            config.append("palette=").append(palette).append('\n');
+            for(Map.Entry<Integer,String> entry:tiles.entrySet())config.append("texture=").append(entry.getKey()).append(',').append(entry.getValue()).append('\n');
             android.util.AtomicFile file=new android.util.AtomicFile(new File(getFilesDir(),"launch.txt"));
             FileOutputStream out=null;
             try {out=file.startWrite();out.write(config.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
@@ -401,5 +500,5 @@ public final class LauncherActivity extends Activity {
             startActivity(new Intent(this,MainActivity.class));
         } catch(Exception e){status.setText("Could not launch world: "+e.getMessage());}
     }
-    @Override protected void onResume(){super.onResume();if(details!=null){seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));modes.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));refreshDetails();}}
+    @Override protected void onResume(){super.onResume();if(details!=null){seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));modes.setEnabled(!locked());generation.setEnabled(!locked());refreshDetails();if(activeTab==1)refreshLocker();}}
 }

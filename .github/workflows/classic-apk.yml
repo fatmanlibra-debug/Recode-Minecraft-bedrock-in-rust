@@ -1,0 +1,174 @@
+name: Build Classic 0.6 side-by-side APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/classic-apk.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pinned Voxelwild 0.6.0 source
+        uses: actions/checkout@v4
+        with:
+          ref: voxelwild-build-60
+
+      - name: Isolate the Classic package and save directory
+        run: |
+          sed -i 's/com.voxelwild.game/com.voxelwild.legacy06/g' android/app/build.gradle src/launch.rs
+          sed -i 's/>Voxelwild</>Voxelwild Classic</g' android/app/src/main/res/values/strings.xml
+          sed -i 's/0.6.0/0.6.0-classic/g' android/app/build.gradle
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Package libc++_shared.so
+        run: |
+          SYSROOT="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SYSROOT/x86_64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86_64/
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Name release APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk voxelwild-classic-0.6.apk
+          test "$(stat -c%s voxelwild-classic-0.6.apk)" -lt 2000000000
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voxelwild-classic-apk
+          path: voxelwild-classic-0.6.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-test:
+    name: Emulator smoke test (API ${{ matrix.api-level }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 31
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 35]
+    steps:
+      - name: Check out pinned Voxelwild 0.6.0 source
+        uses: actions/checkout@v4
+        with:
+          ref: voxelwild-build-60
+
+      - name: Select side-by-side package in smoke test
+        run: sed -i 's/com.voxelwild.game/com.voxelwild.legacy06/g' scripts/smoke-test.sh
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-classic-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ./scripts/smoke-test.sh apk/voxelwild-classic-0.6.apk
+
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output-api-${{ matrix.api-level }}
+          path: |
+            smoke-screenshot.png
+            smoke-logcat.txt
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish GitHub Release
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-classic-apk
+          path: release
+
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild Classic 0.6.0 (side-by-side edition)
+          tag_name: voxelwild-legacy-0.6
+          target_commitish: e5b3d413828dfb4ad22be11fa9aae7fa30b80c5e
+          make_latest: false
+          generate_release_notes: false
+          body: "Pinned 0.6.0 engine rebuilt with an independent package ID and save directory. Install alongside Frontier; never replace or downgrade your main app."
+          files: release/voxelwild-classic-0.6.apk
+

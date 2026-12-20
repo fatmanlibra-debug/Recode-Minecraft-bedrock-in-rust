@@ -25,7 +25,7 @@ pub const START_RENDER_DIST: i32 = 6;
 const MIN_RENDER_DIST: i32 = 2;
 const MAX_GEN_INFLIGHT: usize = 4;
 const MAX_MESH_INFLIGHT: usize = 4;
-const MAX_APPLY_PER_FRAME: usize = 2;
+const MAX_APPLY_PER_FRAME: usize = 1;
 
 fn idx(x: i32, y: i32, z: i32) -> usize {
     ((y * CS + z) * CS + x) as usize
@@ -37,6 +37,7 @@ pub struct RenderDist(pub i32);
 #[derive(Resource)]
 pub struct VoxelWorld {
     pub seed: u32,
+    pub generator: u8,
     noise: OpenSimplex,
     pub chunks: HashMap<IVec2, Vec<Block>>,
     pub edits: HashMap<IVec2, HashMap<IVec3, Block>>,
@@ -63,10 +64,41 @@ pub fn chunk_of(p: IVec3) -> IVec2 {
 // ---------------------------------------------------------------- terrain
 
 #[derive(Clone, Copy, PartialEq)]
-enum Biome {
-    Plains,
-    Forest,
-    Desert,
+enum Biome { Plains, Forest, Desert, Ocean, Taiga, Alpine, Wetlands, Badlands, Highlands }
+impl Biome {
+    fn name(self)->&'static str {match self {Self::Plains=>"Plains",Self::Forest=>"Birch woodland",Self::Desert=>"Desert",Self::Ocean=>"Ocean",Self::Taiga=>"Pine taiga",Self::Alpine=>"Alpine",Self::Wetlands=>"Wetlands",Self::Badlands=>"Badlands",Self::Highlands=>"Highlands"}}
+}
+fn continental(noise:&OpenSimplex,x:i32,z:i32)->f64 {
+    noise.get([x as f64*0.0021+83.0,z as f64*0.0021-97.0])
+}
+fn modern_biome(noise:&OpenSimplex,x:i32,z:i32,h:i32)->Biome {
+    let temp=noise.get([x as f64*0.0032+300.0,z as f64*0.0032+300.0]);
+    let moisture=noise.get([x as f64*0.004-700.0,z as f64*0.004+120.0]);
+    let c=continental(noise,x,z);
+    if c< -0.25 {Biome::Ocean}
+    else if h>=45 {Biome::Alpine}
+    else if temp< -0.29 {Biome::Taiga}
+    else if temp>0.35 && moisture< -0.17 {Biome::Badlands}
+    else if temp>0.31 {Biome::Desert}
+    else if moisture>0.39 && h<SEA+8 {Biome::Wetlands}
+    else if h>=36 {Biome::Highlands}
+    else if moisture>0.13 {Biome::Forest}
+    else {Biome::Plains}
+}
+fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
+    if generator==0 {return column_height(noise,x,z);}
+    let c=continental(noise,x,z);
+    let detail=noise.get([x as f64*0.031,z as f64*0.031])*3.0;
+    let hills=noise.get([x as f64*0.009+14.0,z as f64*0.009-51.0]);
+    // Broad connected ocean basins and continental shelves, not just disconnected lakes.
+    let land=((c+0.25)/0.35).clamp(0.0,1.0);
+    let smooth=land*land*(3.0-2.0*land);
+    let seabed=12.0+c*9.0+detail;
+    let terrain=25.0+hills*8.0+detail+c.max(0.0)*22.0;
+    (seabed+(terrain-seabed)*smooth).round().clamp(4.0,(HEIGHT-10) as f64) as i32
+}
+fn world_biome(noise:&OpenSimplex,x:i32,z:i32,h:i32,generator:u8)->Biome {
+    if generator==0 {biome_at(noise,x,z)} else {modern_biome(noise,x,z,h)}
 }
 
 fn biome_at(noise: &OpenSimplex, wx: i32, wz: i32) -> Biome {
@@ -100,6 +132,7 @@ fn tree_at(noise: &OpenSimplex, wx: i32, wz: i32, h: i32) -> Option<i32> {
         Biome::Desert => return None,
         Biome::Forest => 0.035,
         Biome::Plains => 0.007,
+        _=>0.0,
     };
     if hash2(wx, wz, 77) < chance {
         Some(4 + (hash2(wx, wz, 78) * 3.0) as i32)
@@ -112,6 +145,7 @@ pub fn generate_chunk(
     seed: u32,
     c: IVec2,
     edits: Option<HashMap<IVec3, Block>>,
+    generator: u8,
 ) -> Vec<Block> {
     let noise = OpenSimplex::new(seed);
     let mut blocks = vec![Block::Air; (CS * HEIGHT * CS) as usize];
@@ -121,31 +155,45 @@ pub fn generate_chunk(
         for x in 0..CS {
             let wx = ox + x;
             let wz = oz + z;
-            let h = column_height(&noise, wx, wz);
-            let desert = biome_at(&noise, wx, wz) == Biome::Desert;
-            let sandy = h <= SEA + 1 || desert;
+            let h = world_height(&noise, wx, wz,generator);
+            let biome=world_biome(&noise,wx,wz,h,generator);
+            let desert = biome == Biome::Desert;
+            let sandy = h <= SEA + 1 || desert || biome==Biome::Ocean;
+            let badlands=biome==Biome::Badlands;
             for y in 0..=h.max(SEA) {
                 let mut b = if y == 0 {
                     Block::Bedrock
                 } else if y > h {
                     Block::Water
                 } else if y == h {
-                    if sandy {
-                        Block::Sand
+                    if generator>0 && biome==Biome::Taiga && h>SEA+1 {Block::PackedSnow}
+                    else if generator>0 && biome==Biome::Alpine {Block::Snow}
+                    else if badlands {Block::Terracotta}
+                    else if generator>0 && biome==Biome::Wetlands && h>SEA {Block::Moss}
+                    else if sandy {
+                        if generator>0 && h<SEA-4 && hash2(wx,wz,921)>0.52 {Block::Gravel} else {Block::Sand}
                     } else if h >= 46 {
                         Block::Snow
                     } else {
                         Block::Grass
                     }
                 } else if y >= h - 3 {
-                    if sandy {
+                    if badlands {Block::Terracotta}
+                    else if generator>0 && biome==Biome::Alpine {Block::Granite}
+                    else if generator>0 && biome==Biome::Wetlands && hash2(wx,wz,922)<0.20 {Block::Clay}
+                    else if sandy {
                         Block::Sand
                     } else {
                         Block::Dirt
                     }
                 } else if sandy && y >= h - 7 {
                     Block::Sandstone
-                } else if y < 25 && hash2(wx ^ (y << 9), wz + 17, 903) < 0.008 {
+                } else if generator>0 && y<13 && hash2(wx^(y<<9),wz,931)<0.006 {Block::Crystal}
+                else if generator>0 && y<25 && hash2(wx^(y<<9),wz,932)<0.006 {Block::Gold}
+                else if generator>0 && y<34 && hash2(wx^(y<<9),wz,933)<0.009 {Block::Quartz}
+                else if generator>0 && y<12 && hash2(wx/3,wz/3,934)<0.30 {Block::Basalt}
+                else if generator>0 && y<40 && hash2(wx/3,wz/3,935)<0.12 {Block::Granite}
+                else if y < 25 && hash2(wx ^ (y << 9), wz + 17, 903) < 0.008 {
                     Block::Copper
                 } else if y < 12 && hash2(wx, wz, 904) < 0.32 {
                     Block::Slate
@@ -164,7 +212,11 @@ pub fn generate_chunk(
                         b = Block::Air;
                     }
                 }
+                if generator>0 && y==SEA && h<SEA && biome==Biome::Taiga {b=Block::Ice;}
                 blocks[idx(x, y, z)] = b;
+            }
+            if generator>0 && h>SEA+1 && h<HEIGHT-2 && matches!(biome,Biome::Plains|Biome::Forest|Biome::Wetlands) && hash2(wx,wz,942)<0.014 {
+                blocks[idx(x,h+1,z)]=Block::BerryBush;
             }
         }
     }
@@ -173,11 +225,17 @@ pub fn generate_chunk(
         for tx in -2..CS + 2 {
             let wx = ox + tx;
             let wz = oz + tz;
-            let h = column_height(&noise, wx, wz);
-            let Some(th) = tree_at(&noise, wx, wz, h) else { continue; };
+            let h = world_height(&noise, wx, wz,generator);
+            let biome=world_biome(&noise,wx,wz,h,generator);
+            let height=if generator==0 {tree_at(&noise,wx,wz,h)} else if h>SEA+1 && h<HEIGHT-10 {
+                let chance=match biome {Biome::Forest=>0.025,Biome::Taiga=>0.026,Biome::Wetlands=>0.012,Biome::Plains=>0.005,_=>0.0};
+                if hash2(wx,wz,77)<chance {Some((if biome==Biome::Taiga {6} else {4})+(hash2(wx,wz,78)*3.0) as i32)} else {None}
+            } else {None};
+            let Some(th)=height else {continue;};
+            let (log,leaves)=if generator==0 {(Block::Log,Block::Leaves)} else {match biome {Biome::Taiga=>(Block::PineLog,Block::PineLeaves),Biome::Forest=>(Block::BirchLog,Block::BirchLeaves),_=>(Block::Log,Block::Leaves)}};
             let top = h + th;
             for y in h + 1..=top {
-                set_local(&mut blocks, tx, y, tz, Block::Log, true);
+                set_local(&mut blocks, tx, y, tz, log, true);
             }
             for dy in -2..=1 {
                 let r: i32 = if dy <= -1 { 2 } else { 1 };
@@ -192,7 +250,7 @@ pub fn generate_chunk(
                         if dx == 0 && dz == 0 && dy <= 0 {
                             continue;
                         }
-                        set_local(&mut blocks, tx + dx, top + dy, tz + dz, Block::Leaves, false);
+                        set_local(&mut blocks, tx + dx, top + dy, tz + dz, leaves, false);
                     }
                 }
             }
@@ -216,15 +274,16 @@ fn set_local(blocks: &mut [Block], x: i32, y: i32, z: i32, b: Block, overwrite_l
     }
     let i = idx(x, y, z);
     let cur = blocks[i];
-    if cur == Block::Air || (overwrite_leaves && cur == Block::Leaves) {
+    if cur == Block::Air || (overwrite_leaves && matches!(cur,Block::Leaves|Block::PineLeaves|Block::BirchLeaves|Block::BerryBush)) {
         blocks[i] = b;
     }
 }
 
 impl VoxelWorld {
-    pub fn new(seed: u32) -> Self {
+    pub fn new(seed: u32, generator:u8) -> Self {
         Self {
             seed,
+            generator,
             noise: OpenSimplex::new(seed),
             chunks: HashMap::new(),
             edits: HashMap::new(),
@@ -236,13 +295,15 @@ impl VoxelWorld {
     }
 
     pub fn column_height(&self, wx: i32, wz: i32) -> i32 {
-        column_height(&self.noise, wx, wz)
+        world_height(&self.noise, wx, wz,self.generator)
     }
+
+    pub fn biome_name(&self,x:i32,z:i32)->&'static str {world_biome(&self.noise,x,z,self.column_height(x,z),self.generator).name()}
 
     /// Synchronous generation, only used for the few chunks around the spawn point.
     pub fn ensure_chunk(&mut self, c: IVec2) {
         if !self.chunks.contains_key(&c) {
-            let data = generate_chunk(self.seed, c, self.edits.get(&c).cloned());
+            let data = generate_chunk(self.seed, c, self.edits.get(&c).cloned(),self.generator);
             self.chunks.insert(c, data);
         }
     }
@@ -521,7 +582,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         buf.pos.push(p);
                         buf.nor.push([n[0] as f32, n[1] as f32, n[2] as f32]);
                         buf.uv.push(tile_uv(tile, tx, ty));
-                        let l = shade * aos[k] * sky;
+                        let l = if is_water {0.82+0.18*shade} else if b==Block::Lantern {1.0} else {shade * aos[k] * sky};
                         buf.col.push([l, l, l, 1.0]);
                     }
                     if aos[0] + aos[2] > aos[1] + aos[3] {
@@ -671,6 +732,8 @@ pub fn stream_chunks(
     let r = dist.0;
     let pool = AsyncComputeTaskPool::get();
 
+    st.gen.retain(|c,_|(*c-pc).length_squared()<=(r+4)*(r+4));
+    st.mesh.retain(|c,_|(*c-pc).length_squared()<=(r+3)*(r+3));
     // 1. Collect finished terrain generation.
     let keys: Vec<IVec2> = st.gen.keys().cloned().collect();
     for c in keys {
@@ -701,8 +764,9 @@ pub fn stream_chunks(
                 break;
             }
             let seed = world.seed;
+            let generator=world.generator;
             let edits = world.edits.get(&c).cloned();
-            let task = pool.spawn(async move { generate_chunk(seed, c, edits) });
+            let task = pool.spawn(async move { generate_chunk(seed, c, edits,generator) });
             st.gen.insert(c, task);
         }
     }
@@ -818,4 +882,28 @@ pub fn adapt_render_distance(
         dist.0 += 1;
         state.1 = 0.0;
     }
+}
+
+
+#[cfg(test)]
+mod generation_tests {
+ use super::*;
+ #[test] fn oceans_and_land_are_deterministic(){
+   let noise=OpenSimplex::new(20260);
+   let mut ocean=0;let mut land=0;
+   for x in (-2048..=2048).step_by(64){for z in (-2048..=2048).step_by(64){
+      let h=world_height(&noise,x,z,1);
+      if h<SEA-4{ocean+=1;} if h>SEA+1{land+=1;}
+      assert!((4..HEIGHT-9).contains(&h));
+   }}
+   assert!(ocean>100 && land>100);
+   let c=IVec2::new(-3,7);
+   assert_eq!(generate_chunk(9,c,None,1),generate_chunk(9,c,None,1));
+ }
+ #[test] fn legacy_height_is_unchanged(){
+   let n=OpenSimplex::new(11);for x in -25..25 {assert_eq!(world_height(&n,x,12,0),column_height(&n,x,12));}
+ }
+ #[test] fn newest_edits_are_preserved(){let mut e=HashMap::new();e.insert(IVec3::new(-1,25,-1),Block::Lantern);
+   let c=generate_chunk(31,IVec2::new(-1,-1),Some(e),1);assert_eq!(c[idx(15,25,15)],Block::Lantern);
+ }
 }

@@ -10,6 +10,32 @@ adb logcat -c
 # It otherwise intercepts gameplay input even though MainActivity is foreground.
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+# Fresh install: prove the native launcher and built-in behavior locker actually work.
+tap_text() {
+  local LABEL="$1"
+  for attempt in 1 2 3; do
+    sleep 1
+    adb shell uiautomator dump /sdcard/locker.xml >/dev/null || continue
+    adb pull /sdcard/locker.xml locker.xml >/dev/null
+    C=$(python3 - "$LABEL" <<'PY_UI'
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse("locker.xml").iter("node"):
+    if n.get("text","")==sys.argv[1]:
+        a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(a)==4 and a[2]>a[0] and a[3]>a[1]:
+            print((a[0]+a[2])//2,(a[1]+a[3])//2)
+            break
+PY_UI
+)
+    if [ -n "$C" ]; then adb shell input tap $C; return 0; fi
+  done
+  echo "Launcher control unavailable: $LABEL"; return 1
+}
+tap_text Locker
+tap_text 'Install & activate'
+adb exec-out screencap -p > locker-screenshot.png
+tap_text Play
+adb exec-out screencap -p > launcher-screenshot.png
 # Find native launch button by accessibility bounds, scrolling when needed.
 play_found=0
 for attempt in 1 2 3 4 5; do
@@ -37,6 +63,10 @@ PY
 done
 if [ "$play_found" != 1 ]; then echo "Launcher PLAY WORLD button not found"; exit 1; fi
 sleep 5
+adb shell run-as "$PKG" cat files/launch.txt > launch-profile.txt
+grep -q "^survival=1$" launch-profile.txt
+grep -q "^generator=1$" launch-profile.txt
+grep -q "^recipe=4,2,27,2$" launch-profile.txt
 # Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
 sleep 2
 if adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
@@ -101,6 +131,11 @@ adb shell input tap $((W*65/100)) $((H*45/100))
 sleep 2
 dump_shot shot3_after_tap
 require_game_foreground interaction
+# Retain a short multi-frame sequence for inspection of intermittent visual defects.
+for frame in 1 2 3 4; do
+  adb exec-out screencap -p > "stationary-$frame.png"
+  sleep 0.3
+done
 
 PID=$(adb shell pidof "$PKG:game" | tr -d '\r')
 ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
@@ -126,3 +161,4 @@ if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|
   exit 1
 fi
 echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
+
