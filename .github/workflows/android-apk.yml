@@ -69,6 +69,26 @@ jobs:
             printf '%s\n' 'include!("main.rs");' > src/lib.rs
           fi
 
+      - name: Apply Android Rust compatibility fixes
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gameplay = Path("src/gameplay.rs")
+          source = gameplay.read_text()
+          if "iter_pressed()" in source:
+              source = source.replace("iter_pressed()", "iter_just_pressed()")
+              gameplay.write_text(source)
+          mods = Path("src/mods.rs")
+          lines = mods.read_text().splitlines()
+          # The final if-let expression in load_mods leaves a MutexGuard
+          # temporary alive too long; terminate that statement explicitly.
+          if len(lines) >= 67 and lines[66].strip() == "}":
+              lines[66] = "    };"
+              mods.write_text("\\n".join(lines) + "\\n")
+          PY
+
       - name: Build Rust Android library
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
