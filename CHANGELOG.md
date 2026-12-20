@@ -6,6 +6,7 @@
 - Scoped Bedrock shapeless block-recipe imports and per-world enablement.
 - Eighteen placeable blocks, two hotbar pages, material counts, crafting, early hostile nighttime creatures and respawn.
 - Correct Android save directory, stable UI atlas, nonoverlapping controls, eased underwater transitions and capped chunk remeshing.
+- Online Voxelwild release catalog, selected-version download confirmation, and Windows/Linux compile/test workflows.
 - Emulator smoke test now exercises launcher entry; APK size gate added.
 
 

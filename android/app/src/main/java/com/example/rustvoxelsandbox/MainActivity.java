@@ -27,6 +27,8 @@ public class MainActivity extends GameActivity {
         }
     }
 
+    @Override public void onBackPressed() { finish(); }
+
     @Override protected void onDestroy() {
         boolean closing = isFinishing() && !isChangingConfigurations();
         super.onDestroy();

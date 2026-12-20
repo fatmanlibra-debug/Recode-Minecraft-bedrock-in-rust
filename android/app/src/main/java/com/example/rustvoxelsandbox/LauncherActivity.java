@@ -20,9 +20,14 @@ import java.util.zip.ZipInputStream;
 /** Native launcher. Imported packs are data, never executable code. */
 public final class LauncherActivity extends Activity {
     private static final int PICK_PACK = 41;
+    private static final int EXPORT_WORLD=42, RESTORE_WORLD=43;
+    private File exportFile;
+    private String exportProfile;
+    private int restoreSlot=-1;
     private static final int SLOTS = 6;
     private static final int MAX_PACK = 16 * 1024 * 1024;
     private static final int MAX_EXPANDED = 64 * 1024 * 1024;
+    private static final String API = "https://api.github.com/repos/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases?per_page=30";
     private static final String RELEASES = "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases";
     private SharedPreferences prefs;
     private Spinner worlds, modes, graphics, builds;
@@ -88,7 +93,9 @@ public final class LauncherActivity extends Activity {
         button(root,"Import behavior pack (.mcpack / .zip)",v -> openPack());
         button(root,"Manage packs for this world",v -> choosePacks());
         play=button(root,"PLAY WORLD",v -> launch());
-        button(root,"Release notes / update downloads",v -> browse(RELEASES));
+        button(root,"Version manager / update downloads",v -> versionManager());
+        button(root,"Export world backup",v -> exportWorld());
+        button(root,"Restore backup into empty world",v -> restoreWorld());
         status=label("",14); root.addView(status);
         worlds.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> a, View v,int position,long id) {
@@ -98,7 +105,7 @@ public final class LauncherActivity extends Activity {
         });
         builds.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> a,View v,int p,long id) {
-                if(p==1) { browse(RELEASES); builds.setSelection(0); }
+                if(p==1) { versionManager(); builds.setSelection(0); }
             }
             public void onNothingSelected(AdapterView<?> a) {}
         });
@@ -132,9 +139,124 @@ public final class LauncherActivity extends Activity {
         details.setText((worldSave().exists()?"Saved world · seed and mode locked":"New world · choose seed and mode")
             + "\nBehavior packs: " + enabledPacks().size() + " enabled / " + packs.length() + " imported");
     }
+    private void versionManager() {
+        status.setText("Loading version history…");
+        new Thread(() -> {
+            java.net.HttpURLConnection connection=null;
+            try {
+                connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
+                connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
+                connection.setRequestProperty("Accept","application/vnd.github+json");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.6");
+                if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
+                JSONArray releases;
+                try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}
+                ArrayList<String> titles=new ArrayList<>(),links=new ArrayList<>();
+                String prefix=RELEASES+"/download/";
+                for(int i=0;i<releases.length();i++){
+                    JSONObject release=releases.getJSONObject(i);
+                    if(release.optBoolean("draft")||release.optBoolean("prerelease"))continue;
+                    JSONArray assets=release.optJSONArray("assets");if(assets==null)continue;
+                    for(int k=0;k<assets.length();k++){
+                        JSONObject asset=assets.getJSONObject(k);String link=asset.optString("browser_download_url");
+                        if(!"voxelwild-android.apk".equals(asset.optString("name"))||!link.startsWith(prefix)
+                           ||!link.endsWith("/voxelwild-android.apk")||asset.optLong("size",Long.MAX_VALUE)>=2000000000L)continue;
+                        titles.add(release.optString("name",release.optString("tag_name"))+" · "+(asset.optLong("size")/1000000L)+" MB");
+                        links.add(link);break;
+                    }
+                }
+                runOnUiThread(()->{
+                    if(isFinishing())return;
+                    status.setText("Choose a released Voxelwild APK. Android manages installation.");
+                    if(titles.isEmpty()){browse(RELEASES);return;}
+                    new AlertDialog.Builder(this).setTitle("Released Voxelwild versions")
+                        .setItems(titles.toArray(new String[0]),(dialog,which)->{
+                            new AlertDialog.Builder(this).setTitle("Download "+titles.get(which))
+                                .setMessage("Android installs APKs manually. Older versions or differently signed builds may not install over this version. Do not uninstall a world you need to preserve.")
+                                .setPositiveButton("Open download",(d,w)->browse(links.get(which)))
+                                .setNegativeButton("Cancel",null).show();
+                        }).setNeutralButton("All release notes",(dialog,which)->browse(RELEASES))
+                        .setNegativeButton("Close",null).show();
+                });
+            }catch(Exception ex){runOnUiThread(()->{if(!isFinishing()){status.setText("Version history unavailable. Opening the official release list.");browse(RELEASES);}});}
+            finally{if(connection!=null)connection.disconnect();}
+        }).start();
+    }
     private void browse(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
         catch(Exception e){status.setText("No web browser is available. Releases: "+url);}
+    }
+    private void exportWorld() {
+        if(!saveWorld())return;
+        if(!worldSave().isFile()){status.setText("Play this world and let it save before exporting.");return;}
+        try{
+            JSONObject meta=new JSONObject();
+            meta.put("format",1);meta.put("name",name.getText().toString().trim());
+            meta.put("seed",seed.getText().toString().trim());meta.put("mode",modes.getSelectedItemPosition());
+            exportProfile=meta.toString();exportFile=worldSave();
+            Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/zip");
+            intent.putExtra(Intent.EXTRA_TITLE,"voxelwild-world-"+(current+1)+".zip");
+            startActivityForResult(intent,EXPORT_WORLD);
+        }catch(Exception e){status.setText("Export failed: "+e.getMessage());}
+    }
+    private void writeBackup(Uri uri) {
+        final File src=exportFile;final String profile=exportProfile;
+        if(src==null||profile==null){status.setText("Export session expired. Try again.");return;}
+        new Thread(()->{
+            try{
+                byte[] world;try(InputStream in=new FileInputStream(src)){world=limitedRead(in,16*1024*1024);}
+                try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                    if(out==null)throw new IOException("Cannot open destination.");
+                    try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(out)){
+                        zip.putNextEntry(new ZipEntry("profile.json"));zip.write(profile.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+                        zip.putNextEntry(new ZipEntry("world.ron"));zip.write(world);zip.closeEntry();
+                    }
+                }
+                runOnUiThread(()->status.setText("World backup exported. Packs must be imported separately."));
+            }catch(Exception e){runOnUiThread(()->status.setText("Export failed: "+e.getMessage()));}
+        }).start();
+    }
+    private void restoreWorld() {
+        if(worldSave().exists()||prefs.getBoolean(key("launched"),false)){
+            status.setText("Select an unused world slot to restore without overwriting data.");return;
+        }
+        restoreSlot=current;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/zip");
+        startActivityForResult(intent,RESTORE_WORLD);
+    }
+    private void readBackup(Uri uri) {
+        final int slot=restoreSlot;
+        if(slot<0||slot>=SLOTS)return;
+        play.setEnabled(false);worlds.setEnabled(false);
+        new Thread(()->{
+            try{
+                byte[] compressed;
+                try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot open backup.");compressed=limitedRead(in,16*1024*1024);}
+                byte[] world=null;JSONObject meta=null;
+                try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(compressed))){
+                    ZipEntry entry;int entries=0;
+                    while((entry=zip.getNextEntry())!=null){
+                        if(++entries>2)throw new IOException("Unexpected backup entries.");
+                        if("profile.json".equals(entry.getName())&&meta==null)meta=new JSONObject(new String(limitedRead(zip,8192),StandardCharsets.UTF_8));
+                        else if("world.ron".equals(entry.getName())&&world==null)world=limitedRead(zip,16*1024*1024);
+                        else throw new IOException("Unexpected backup file.");
+                    }
+                }
+                if(meta==null||meta.optInt("format")!=1||world==null||world.length==0)throw new IOException("Invalid backup format.");
+                String n=meta.getString("name"),seedText=meta.getString("seed");long seedValue=Long.parseLong(seedText);int mode=meta.getInt("mode");
+                if(n.trim().isEmpty()||n.length()>60||seedValue<0||seedValue>4294967295L||mode<0||mode>1)throw new IOException("Invalid world profile.");
+                // No paths from the archive are used for filesystem operations.
+                File dest=new File(getFilesDir(),slot==0?"world.ron":"world_"+slot+".ron");
+                if(dest.exists()||prefs.getBoolean("world_"+slot+"_launched",false))throw new IOException("Destination slot is no longer empty.");
+                android.util.AtomicFile atomic=new android.util.AtomicFile(dest);FileOutputStream output=null;
+                try{output=atomic.startWrite();output.write(world);atomic.finishWrite(output);}
+                catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
+                String k="world_"+slot+"_";
+                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
+                runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);readWorld();status.setText("Backup restored into an unused slot.");});
+            }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
+        }).start();
     }
     private void openPack() {
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -143,7 +265,10 @@ public final class LauncherActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=PICK_PACK||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(request==EXPORT_WORLD){writeBackup(data.getData());return;}
+        if(request==RESTORE_WORLD){readBackup(data.getData());return;}
+        if(request!=PICK_PACK)return;
         Uri uri=data.getData();
         play.setEnabled(false); worlds.setEnabled(false); status.setText("Reading pack…");
         new Thread(() -> {
@@ -185,7 +310,7 @@ public final class LauncherActivity extends Activity {
                 if(++entries>2048)throw new IOException("Too many archive entries.");
                 if(entry.isDirectory())continue;
                 String path=entry.getName();
-                if(path.startsWith("/")||path.contains("..")||path.contains("\\")||path.contains("\u0000"))throw new IOException("Unsafe archive path.");
+                if(path.startsWith("/")||path.contains("..")||path.contains("\\")||path.indexOf(0)>=0)throw new IOException("Unsafe archive path.");
                 // No extraction. Bound decompression even for files that are not recognized.
                 int limit=Math.min(MAX_EXPANDED-total,2*1024*1024);
                 if(limit<=0)throw new IOException("Expanded pack exceeds limit.");

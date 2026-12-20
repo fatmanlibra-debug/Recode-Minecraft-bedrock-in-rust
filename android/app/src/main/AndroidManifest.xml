@@ -13,6 +13,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|keyboard|keyboardHidden|screenSize|screenLayout|uiMode"
             android:exported="false"
+            android:enableOnBackInvokedCallback="false"
             android:screenOrientation="landscape"
             android:process=":game"
             android:launchMode="standard">

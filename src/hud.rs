@@ -409,3 +409,18 @@ pub fn update_hud(
         }
     }
 }
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    fn overlaps(a:Rect,b:Rect)->bool {a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y}
+    #[test] fn touch_slots_do_not_overlap_action_buttons() {
+        for (w,h) in [(640.,360.),(1280.,720.),(1080.,480.),(2340.,1080.)] {
+            let l=Layout::new(w,h);
+            for r in l.slots {
+                assert!(r.min.x>=0.0 && r.max.x<=w && r.max.y<=h);
+                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft] {assert!(!overlaps(r,b));}
+            }
+        }
+    }
+}

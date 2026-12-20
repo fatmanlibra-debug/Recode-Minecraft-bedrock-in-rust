@@ -484,3 +484,27 @@ pub fn draw_selection(selection: Res<Selection>, mut gizmos: Gizmos) {
         );
     }
 }
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use crate::launch::{LaunchConfig,Recipe};
+    #[test] fn creative_and_survival_spending() {
+        let mut h=Hotbar::default();
+        assert!(h.consume(Block::Dirt));
+        h.survival=true;
+        assert!(!h.consume(Block::Dirt));
+        h.add(Block::Dirt,2);
+        assert!(h.consume(Block::Dirt));assert_eq!(h.count(Block::Dirt),1);
+        h.add(Block::Dirt,u16::MAX);assert_eq!(h.count(Block::Dirt),999);
+    }
+    #[test] fn two_pages_and_recipe_are_safe() {
+        let mut h=Hotbar{survival:true,recipes:vec![Recipe{input:6,cost:1,output:8,amount:4}],..Default::default()};
+        h.select(5);assert_eq!(h.block(),Block::Log);
+        h.craft();assert_eq!(h.count(Block::Planks),0);
+        h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
+        h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
+        h.cycle_page();assert_eq!(h.block(),Block::Bricks);
+        assert_eq!(LaunchConfig::default().slot,0);
+    }
+}

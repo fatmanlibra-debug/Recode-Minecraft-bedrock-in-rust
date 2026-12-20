@@ -2,7 +2,9 @@
 
 ## Android launcher
 
-Choose one of six local worlds, rename it, enter a 32-bit unsigned seed, choose Creative or Survival, and select fixed Comfort/Low or Adaptive graphics. Existing saves and new game sessions lock seed and mode. World 1 uses world.ron; other worlds use separate files. The version menu opens the repository's release history; it does not install or launch official Bedrock builds, or install multiple builds side by side.
+Choose one of six local worlds, rename it, enter a 32-bit unsigned seed, choose Creative or Survival, and select fixed Comfort/Low or Adaptive graphics. Existing saves and new game sessions lock seed and mode. World 1 uses world.ron; other worlds use separate files. The version manager retrieves the actual public GitHub release catalog and offers manual downloads of published Android APK versions under the size limit; it does not automatically install or launch official Bedrock builds, or install multiple builds side by side.
+
+Export a world (up to 16 MB) as a ZIP backup containing its profile and RON save, and restore it only into an unused slot. Imported pack metadata is not included; re-import and enable packs as needed. The Rust engine validates RON on game launch.
 
 ## Behavior packs
 
