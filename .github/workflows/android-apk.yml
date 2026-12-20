@@ -93,6 +93,18 @@ jobs:
               mods.write_text(source.replace(old, new))
           PY
 
+      - name: Fix GameActivity dependency and import
+        working-directory: ${{ steps.project.outputs.android_dir }}
+        shell: bash
+        run: |
+          # com.google.androidgamesdk:game-activity does not exist on Maven;
+          # GameActivity ships as androidx.games:games-activity. Version 4.0.0
+          # matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
+          sed -i "s#com.google.androidgamesdk:game-activity:[0-9.]*#androidx.games:games-activity:4.0.0#" app/build.gradle
+          sed -i "s#com.google.androidgamesdk.GameActivity#androidx.games.activity.GameActivity#" \
+            app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
+          grep -n "games" app/build.gradle app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
+
       - name: Build Rust Android library
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
