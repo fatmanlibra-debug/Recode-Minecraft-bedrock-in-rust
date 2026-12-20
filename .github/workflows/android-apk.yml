@@ -81,12 +81,13 @@ jobs:
               source = source.replace("iter_pressed()", "iter_just_pressed()")
               gameplay.write_text(source)
           mods = Path("src/mods.rs")
-          lines = mods.read_text().splitlines()
-          # The final if-let expression in load_mods leaves a MutexGuard
+          source = mods.read_text()
+          # The final if-let expression in load_mod_scripts leaves a MutexGuard
           # temporary alive too long; terminate that statement explicitly.
-          if len(lines) >= 67 and lines[66].strip() == "}":
-              lines[66] = "    };"
-              mods.write_text("\\n".join(lines) + "\\n")
+          old = "        registry.blocks.append(&mut registered);\n    }\n}"
+          new = "        registry.blocks.append(&mut registered);\n    };\n}"
+          if old in source:
+              mods.write_text(source.replace(old, new))
           PY
 
       - name: Build Rust Android library
