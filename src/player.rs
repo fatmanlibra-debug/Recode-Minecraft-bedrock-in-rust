@@ -30,6 +30,7 @@ pub struct PlayerInput {
     pub move_axis: Vec2,
     pub jump: bool,
     pub descend: bool,
+    pub sprint: bool,
     pub look: Vec2,
     pub toggle_fly: bool,
     pub place: bool,
@@ -232,6 +233,7 @@ pub fn desktop_input(
     if keys.pressed(KeyCode::ShiftLeft) {
         input.descend = true;
     }
+    input.sprint = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     if keys.just_pressed(KeyCode::KeyF) {
         input.toggle_fly = true;
     }
@@ -322,6 +324,8 @@ pub fn player_physics(
         11.0
     } else if in_water {
         2.8
+    } else if input.sprint {
+        7.2
     } else {
         4.8
     };
