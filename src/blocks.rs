@@ -337,11 +337,13 @@ pub fn setup_atlas(
     };
     image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
     image.texture_descriptor.mip_level_count = MIPS as u32;
-    // Crisp pixels up close, smooth mip-mapped colours in the distance (no shimmering).
+    // Keep atlas sampling deterministic on mobile GPUs. Linear filtering between mip
+    // levels can make thin atlas regions and HUD icons shimmer as the camera/UI scale
+    // crosses mip boundaries; nearest mip selection avoids that temporal instability.
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Nearest,
+        mipmap_filter: ImageFilterMode::Nearest,
         ..default()
     });
     let image = images.add(image);
@@ -360,13 +362,14 @@ pub fn setup_atlas(
         unlit: true,
         ..default()
     });
+    // Water is deliberately opaque for now. The previous blended, double-sided
+    // material did not write depth, so overlapping water surfaces from neighbouring
+    // chunk meshes could be sorted differently frame-to-frame on mobile tile GPUs.
+    // A stable opaque pass removes that source of water flicker and overdraw.
     let water = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.72),
+        base_color: Color::WHITE,
         base_color_texture: Some(image.clone()),
-        alpha_mode: AlphaMode::Blend,
         unlit: true,
-        cull_mode: None,
-        double_sided: true,
         ..default()
     });
     commands.insert_resource(Atlas {
