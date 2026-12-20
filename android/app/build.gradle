@@ -7,11 +7,11 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.example.rustvoxelsandbox'
+        applicationId 'com.voxelwild.game'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.4.0'
+        versionCode 2
+        versionName '0.5.0'
     }
 
     sourceSets {
@@ -30,8 +30,6 @@ android {
 dependencies {
     // Version 4.0.0 matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
     implementation 'androidx.games:games-activity:4.0.0'
-    // GameActivity extends AppCompatActivity and uses androidx.core classes.
-    // The Kotlin BOM aligns kotlin-stdlib versions to avoid duplicate-class errors.
     implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.core:core:1.13.1'
