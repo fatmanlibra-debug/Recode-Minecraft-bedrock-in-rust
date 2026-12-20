@@ -45,20 +45,49 @@ pub const T_PACKED_SNOW: usize = 36;
 pub const T_TERRACOTTA: usize = 37;
 pub const T_LANTERN: usize = 38;
 pub const T_BERRY: usize = 39;
-pub const TILE_COUNT: usize = 40;
-pub const BLOCK_COUNT: usize = 39;
-pub const PAGE_COUNT: usize = 4;
+pub const T_KELP: usize = 40;
+pub const T_SEAGRASS: usize = 41;
+pub const T_AMBER_CORAL: usize = 42;
+pub const T_ROSE_CORAL: usize = 43;
+pub const T_INDIGO_CORAL: usize = 44;
+pub const T_SHELL: usize = 45;
+pub const T_PEARL: usize = 46;
+pub const T_REEF_STONE: usize = 47;
+pub const T_REEF_BRICK: usize = 48;
+pub const T_TIDE_CRYSTAL: usize = 49;
+pub const T_SEA_LAMP: usize = 50;
+pub const T_SALTSTONE: usize = 51;
+pub const T_DRIFTWOOD: usize = 52;
+pub const T_WOVEN_REED: usize = 53;
+pub const T_AIR_BELL: usize = 54;
+pub const T_DIVE_MASK: usize = 55;
+pub const T_FISH: usize = 56;
+pub const T_DRIED_FISH: usize = 57;
+pub const T_RAFT: usize = 58;
+pub const T_FISHING_ROD: usize = 59;
+pub const T_SPONGE: usize = 60;
+pub const T_WET_SPONGE: usize = 61;
+pub const T_SHELL_TILE: usize = 62;
+pub const T_ROPE: usize = 63;
+pub const T_ANCHOR: usize = 64;
+pub const T_BARNACLE_STONE: usize = 65;
+pub const T_SEA_SALT: usize = 66;
+pub const TILE_COUNT: usize = 67;
+pub const BLOCK_COUNT: usize = 66;
+pub const PAGE_COUNT: usize = 7;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
+const ATLAS_COLS:usize=34;
+const ATLAS_ROWS:usize=(TILE_COUNT+ATLAS_COLS-1)/ATLAS_COLS;
 pub const MARGIN: usize = 8;
 const MIPS: usize = 4;
 
 /// UV for a point (fu, fv in 0..1) inside a tile.
 pub fn tile_uv(tile: usize, fu: f32, fv: f32) -> [f32; 2] {
     [
-        (tile as f32 * CELL as f32 + MARGIN as f32 + 0.5 + fu * (TILE_PX as f32 - 1.0)) / (TILE_COUNT * CELL) as f32,
-        (MARGIN as f32 + 0.5 + fv * (TILE_PX as f32 - 1.0)) / CELL as f32,
+        ((tile%ATLAS_COLS) as f32 * CELL as f32 + MARGIN as f32 + 0.5 + fu * (TILE_PX as f32 - 1.0)) / (ATLAS_COLS * CELL) as f32,
+        ((tile/ATLAS_COLS) as f32*CELL as f32+MARGIN as f32 + 0.5 + fv * (TILE_PX as f32 - 1.0)) / (ATLAS_ROWS*CELL) as f32,
     ]
 }
 
@@ -104,6 +133,33 @@ pub enum Block {
     Terracotta = 36,
     Lantern = 37,
     BerryBush = 38,
+    Kelp = 39,
+    Seagrass = 40,
+    AmberCoral = 41,
+    RoseCoral = 42,
+    IndigoCoral = 43,
+    Shell = 44,
+    Pearl = 45,
+    ReefStone = 46,
+    ReefBrick = 47,
+    TideCrystal = 48,
+    SeaLamp = 49,
+    Saltstone = 50,
+    Driftwood = 51,
+    WovenReed = 52,
+    AirBell = 53,
+    DiveMask = 54,
+    Fish = 55,
+    DriedFish = 56,
+    Raft = 57,
+    FishingRod = 58,
+    Sponge = 59,
+    WetSponge = 60,
+    ShellTile = 61,
+    Rope = 62,
+    Anchor = 63,
+    BarnacleStone = 64,
+    SeaSalt = 65,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,7 +169,7 @@ pub enum Face {
     Side,
 }
 
-pub const HOTBAR: [Block; 36] = [
+pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::Grass,
     Block::Dirt,
     Block::Stone,
@@ -150,6 +206,33 @@ pub const HOTBAR: [Block; 36] = [
     Block::Terracotta,
     Block::Lantern,
     Block::BerryBush,
+    Block::Kelp,
+    Block::Seagrass,
+    Block::AmberCoral,
+    Block::RoseCoral,
+    Block::IndigoCoral,
+    Block::Shell,
+    Block::Pearl,
+    Block::ReefStone,
+    Block::ReefBrick,
+    Block::TideCrystal,
+    Block::SeaLamp,
+    Block::Saltstone,
+    Block::Driftwood,
+    Block::WovenReed,
+    Block::AirBell,
+    Block::DiveMask,
+    Block::Fish,
+    Block::DriedFish,
+    Block::Raft,
+    Block::FishingRod,
+    Block::Sponge,
+    Block::WetSponge,
+    Block::ShellTile,
+    Block::Rope,
+    Block::Anchor,
+    Block::BarnacleStone,
+    Block::SeaSalt,
 ];
 
 impl Block {
@@ -193,14 +276,48 @@ impl Block {
             36 => Block::Terracotta,
             37 => Block::Lantern,
             38 => Block::BerryBush,
+            39 => Block::Kelp,
+            40 => Block::Seagrass,
+            41 => Block::AmberCoral,
+            42 => Block::RoseCoral,
+            43 => Block::IndigoCoral,
+            44 => Block::Shell,
+            45 => Block::Pearl,
+            46 => Block::ReefStone,
+            47 => Block::ReefBrick,
+            48 => Block::TideCrystal,
+            49 => Block::SeaLamp,
+            50 => Block::Saltstone,
+            51 => Block::Driftwood,
+            52 => Block::WovenReed,
+            53 => Block::AirBell,
+            54 => Block::DiveMask,
+            55 => Block::Fish,
+            56 => Block::DriedFish,
+            57 => Block::Raft,
+            58 => Block::FishingRod,
+            59 => Block::Sponge,
+            60 => Block::WetSponge,
+            61 => Block::ShellTile,
+            62 => Block::Rope,
+            63 => Block::Anchor,
+            64 => Block::BarnacleStone,
+            65 => Block::SeaSalt,
             _ => Block::Air,
         }
     }
 
     /// Solid blocks stop the player and hide the faces behind them.
     pub fn is_solid(self) -> bool {
-        !matches!(self, Block::Air | Block::Water)
+        !matches!(self, Block::Air | Block::Water) && !self.is_aquatic_plant() && !self.is_item()
     }
+
+    /// Waterlogged flora occupies water without obstructing swimming.
+    pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
+    pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
+    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt) }
+    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water) }
+    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
 
     pub fn is_breakable(self) -> bool {
         !matches!(self, Block::Air | Block::Water | Block::Bedrock)
@@ -253,6 +370,33 @@ impl Block {
             Block::Terracotta => T_TERRACOTTA,
             Block::Lantern => T_LANTERN,
             Block::BerryBush => T_BERRY,
+            Block::Kelp => T_KELP,
+            Block::Seagrass => T_SEAGRASS,
+            Block::AmberCoral => T_AMBER_CORAL,
+            Block::RoseCoral => T_ROSE_CORAL,
+            Block::IndigoCoral => T_INDIGO_CORAL,
+            Block::Shell => T_SHELL,
+            Block::Pearl => T_PEARL,
+            Block::ReefStone => T_REEF_STONE,
+            Block::ReefBrick => T_REEF_BRICK,
+            Block::TideCrystal => T_TIDE_CRYSTAL,
+            Block::SeaLamp => T_SEA_LAMP,
+            Block::Saltstone => T_SALTSTONE,
+            Block::Driftwood => T_DRIFTWOOD,
+            Block::WovenReed => T_WOVEN_REED,
+            Block::AirBell => T_AIR_BELL,
+            Block::DiveMask => T_DIVE_MASK,
+            Block::Fish => T_FISH,
+            Block::DriedFish => T_DRIED_FISH,
+            Block::Raft => T_RAFT,
+            Block::FishingRod => T_FISHING_ROD,
+            Block::Sponge => T_SPONGE,
+            Block::WetSponge => T_WET_SPONGE,
+            Block::ShellTile => T_SHELL_TILE,
+            Block::Rope => T_ROPE,
+            Block::Anchor => T_ANCHOR,
+            Block::BarnacleStone => T_BARNACLE_STONE,
+            Block::SeaSalt => T_SEA_SALT,
             Block::Air => T_STONE,
         }
     }
@@ -298,6 +442,33 @@ impl Block {
             Block::Terracotta => "Terracotta",
             Block::Lantern => "Glow Lantern",
             Block::BerryBush => "Berry Bush",
+            Block::Kelp => "Kelp",
+            Block::Seagrass => "Sea Grass",
+            Block::AmberCoral => "Amber Coral",
+            Block::RoseCoral => "Rose Coral",
+            Block::IndigoCoral => "Indigo Coral",
+            Block::Shell => "Spiral Shell",
+            Block::Pearl => "Pearl",
+            Block::ReefStone => "Reef Stone",
+            Block::ReefBrick => "Reef Masonry",
+            Block::TideCrystal => "Tide Crystal",
+            Block::SeaLamp => "Sea Lamp",
+            Block::Saltstone => "Saltstone",
+            Block::Driftwood => "Driftwood",
+            Block::WovenReed => "Woven Reed",
+            Block::AirBell => "Air Bell",
+            Block::DiveMask => "Dive Mask",
+            Block::Fish => "Silverfin Catch",
+            Block::DriedFish => "Cured Fish",
+            Block::Raft => "Reed Raft",
+            Block::FishingRod => "Fishing Rod",
+            Block::Sponge => "Dry Sponge",
+            Block::WetSponge => "Soaked Sponge",
+            Block::ShellTile => "Shell Mosaic",
+            Block::Rope => "Braided Rope",
+            Block::Anchor => "Iron Anchor",
+            Block::BarnacleStone => "Barnacle Stone",
+            Block::SeaSalt => "Sea Salt",
         }
     }
 
@@ -436,6 +607,33 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
         T_TERRACOTTA => c([0.69,0.36,0.27],0.90+n*0.17),
         T_LANTERN => if x<2 || y<2 || x>13 || y>13 || x==7 || y==7 {c([0.32,0.24,0.15],0.8+n*0.2)} else {c([1.0,0.78,0.33],0.9+n*0.1)},
         T_BERRY => if hash2(x/2,y/2,230)>0.79 {c([0.74,0.12,0.24],0.91+n*0.12)} else {c([0.24,0.48,0.24],0.75+n*0.35)},
+        T_KELP => c([0.17,0.43,0.22],if x%5==0 || (x+y/3)%7<2 {0.65} else {0.88+n*0.24}),
+        T_SEAGRASS => c([0.32,0.62,0.32],if (x+y/4)%4==0 {0.64} else {0.9+n*0.20}),
+        T_AMBER_CORAL => c([0.83,0.45,0.2],if hash2(x/2,y/2,401)<0.32 {0.58} else {0.84+n*0.32}),
+        T_ROSE_CORAL => c([0.73,0.27,0.42],if hash2(x/2,y/2,402)<0.32 {0.58} else {0.84+n*0.32}),
+        T_INDIGO_CORAL => c([0.39,0.37,0.73],if hash2(x/2,y/2,403)<0.32 {0.58} else {0.84+n*0.32}),
+        T_SHELL => c([0.88,0.76,0.6],if (x+y*2)%5==0 {0.69} else {0.87+n*0.18}),
+        T_PEARL => c([0.85,0.92,0.91],0.78+n*0.22),
+        T_REEF_STONE => c([0.28,0.52,0.48],if hash2(x/3,y/3,404)<0.30 {0.68} else {0.83+n*0.33}),
+        T_REEF_BRICK => c([0.3,0.6,0.57],if y%4==3 || (x+(y/4%2)*4)%8==7 {0.55} else {0.89+n*0.20}),
+        T_TIDE_CRYSTAL => c([0.33,0.75,0.79],if (x+y*2)%7==0 {1.12} else {0.78+n*0.22}),
+        T_SEA_LAMP => c([0.47,0.82,0.7],if x<2 || y<2 || x>13 || y>13 {0.49} else {0.94+n*0.07}),
+        T_SALTSTONE => c([0.73,0.8,0.77],0.85+n*0.23),
+        T_DRIFTWOOD => c([0.45,0.35,0.26],if y%5==0 {0.63} else {0.76+hash2(x,0,405)*0.35+n*0.13}),
+        T_WOVEN_REED => c([0.47,0.6,0.32],if (x+y)%4==0 {0.63} else {0.91+n*0.12}),
+        T_AIR_BELL => c([0.57,0.67,0.75],if x<2||x>13||y<2||y>13||y%6==0 {0.55} else {0.9+n*0.13}),
+        T_DIVE_MASK => c([0.24,0.4,0.49],if x>2 && x<13 && y>4 && y<11 {1.45} else {0.8+n*0.2}),
+        T_FISH => c([0.48,0.65,0.77],if (x+y)%4==0 {0.77} else {0.95+n*0.14}),
+        T_DRIED_FISH => c([0.73,0.5,0.33],if y%4==0 {0.67} else {0.87+n*0.24}),
+        T_RAFT => c([0.61,0.47,0.32],if y%5==0 {0.57}else{0.86+n*0.23}),
+        T_FISHING_ROD => c([0.48,0.34,0.21],if (x+y)%6==0 {1.12}else{0.74+n*0.2}),
+        T_SPONGE => c([0.82,0.72,0.3],if n<0.22{0.52}else{0.90+n*0.13}),
+        T_WET_SPONGE => c([0.52,0.6,0.26],if n<0.22{0.55}else{0.84+n*0.23}),
+        T_SHELL_TILE => c([0.84,0.75,0.66],if x%4==0||y%4==0 {0.65}else{0.88+n*0.21}),
+        T_ROPE => c([0.53,0.42,0.26],if (x+y*2)%5<2 {0.71}else{0.91+n*0.16}),
+        T_ANCHOR => c([0.4,0.45,0.48],if x<3||x>12||y<3||y>12 {0.67}else{0.89+n*0.23}),
+        T_BARNACLE_STONE => c([0.49,0.58,0.55],if hash2(x/3,y/3,416)>0.63{1.28}else{0.70+n*0.27}),
+        T_SEA_SALT => c([0.88,0.89,0.8],0.85+n*0.18),
         T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
         T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
         _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
@@ -475,8 +673,8 @@ pub fn setup_atlas(
     config: Res<crate::launch::LaunchConfig>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let width = CELL * TILE_COUNT;
-    let height = CELL;
+    let width = CELL * ATLAS_COLS;
+    let height = CELL * ATLAS_ROWS;
     let mut level0 = vec![0u8; width * height * 4];
     for t in 0..TILE_COUNT {
         for cy in 0..CELL {
@@ -484,7 +682,7 @@ pub fn setup_atlas(
                 let sx = (cx as i32 - MARGIN as i32).clamp(0, TILE_PX as i32 - 1);
                 let sy = (cy as i32 - MARGIN as i32).clamp(0, TILE_PX as i32 - 1);
                 let p = texture_pixel(&config, t, sx, sy);
-                let i = (cy * width + t * CELL + cx) * 4;
+                let i = (((t/ATLAS_COLS)*CELL+cy)*width+(t%ATLAS_COLS)*CELL+cx)*4;
                 level0[i..i + 4].copy_from_slice(&p);
             }
         }
@@ -565,6 +763,7 @@ pub fn setup_atlas(
     }
     let water = materials.add(StandardMaterial {
         base_color: Color::srgb(water_rgb.x,water_rgb.y,water_rgb.z),
+        alpha_mode: AlphaMode::Opaque,
         base_color_texture: None,
         unlit: true,
         ..default()
@@ -577,3 +776,24 @@ pub fn setup_atlas(
     });
 }
 
+
+#[cfg(test)]
+mod atlas_tests{
+    use super::*;
+    #[test] fn all_ids_tiles_and_pages_are_consistent(){
+        assert!(ATLAS_COLS*CELL<=2048 && ATLAS_ROWS*CELL<=2048);
+        for id in 0..BLOCK_COUNT{
+            let b=Block::from_u8(id as u8);
+            assert_eq!(b as usize,id);
+            for f in [Face::Side,Face::Top,Face::Bottom]{assert!(b.tile(f)<TILE_COUNT);}
+        }
+        let mut unique=std::collections::HashSet::new();
+        for b in HOTBAR{assert!(unique.insert(b));assert!(b.is_placeable()||b.is_item());}
+        for tile in 0..TILE_COUNT{
+            let lo=tile_uv(tile,0.0,0.0);let hi=tile_uv(tile,1.0,1.0);
+            assert!(lo[0]>0.0&&lo[1]>0.0&&hi[0]<1.0&&hi[1]<1.0&&lo[0]<hi[0]&&lo[1]<hi[1]);
+        }
+        assert!(!Block::from_u8(255).is_placeable());
+        assert!(Block::Kelp.is_water()&&!Block::Kelp.is_solid());
+    }
+}

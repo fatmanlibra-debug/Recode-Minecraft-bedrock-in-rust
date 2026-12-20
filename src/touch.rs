@@ -36,7 +36,8 @@ pub fn touch_input(
     time: Res<Time>,
     touches: Res<Touches>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    player: Query<&Player>,
+    player: Query<(&Player,&Transform)>,
+    world:Res<crate::world::VoxelWorld>,
     mut input: ResMut<PlayerInput>,
     mut hotbar: ResMut<Hotbar>,
     mut state: ResMut<TouchState>,
@@ -44,14 +45,15 @@ pub fn touch_input(
 ) {
     let Ok(window) = windows.get_single() else { return; };
     let layout = Layout::new(window.width(), window.height());
-    let flying = player.get_single().map(|p| p.flying).unwrap_or(false);
+    let (flying,swimming)=player.get_single().map(|(p,t)|(p.flying,world.submerged(t.translation)||world.submerged(t.translation-Vec3::Y*1.12))).unwrap_or((false,false));
     let now = time.elapsed_secs();
     vis.active = false;
 
     for t in touches.iter_just_pressed() {
         let p = t.position();
         let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
-        let role = if layout.page.contains(p) { input.next_page = true; Role::Ignore
+        let role = if layout.action.contains(p) {input.action=true;Role::Ignore
+        } else if layout.page.contains(p) { input.next_page = true; Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
         } else if hotbar.survival && layout.recipe.contains(p) {input.next_recipe=true;Role::Ignore
         } else if hotbar.survival && layout.eat.contains(p) {input.eat=true;Role::Ignore
@@ -60,7 +62,7 @@ pub fn touch_input(
         } else if !hotbar.survival && layout.fly.contains(p) {
             input.toggle_fly = true;
             Role::Ignore
-        } else if flying && layout.down.contains(p) {
+        } else if (flying||swimming) && layout.down.contains(p) {
             Role::Down
         } else if !flying && layout.sprint.contains(p) {
             Role::Sprint

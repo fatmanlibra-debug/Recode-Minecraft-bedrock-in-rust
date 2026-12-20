@@ -13,11 +13,11 @@ impl Recipe {
 }
 #[derive(Resource,Debug)]
 pub struct LaunchConfig {
-    pub slot:u8,pub seed:u32,pub survival:bool,pub graphics:u8,pub generator:u8,pub palette:u8,
+    pub slot:u8,pub seed:u32,pub survival:bool,pub graphics:u8,pub generator:u8,pub palette:u8,pub expedition:bool,
     pub recipes:Vec<Recipe>,pub textures:HashMap<usize,Vec<u8>>,
 }
 impl Default for LaunchConfig {
-    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:1,palette:0,recipes:Vec::new(),textures:HashMap::new()}}
+    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:2,palette:0,expedition:false,recipes:Vec::new(),textures:HashMap::new()}}
 }
 pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
@@ -33,14 +33,15 @@ fn decode_rgb(hex:&str)->Option<Vec<u8>> {
 impl LaunchConfig {
     pub fn parse(text:&str)->Self {
         let mut c=Self::default();
-        for line in text.lines().take(200) {
+        for line in text.lines().take(220) {
             let Some((key,value))=line.split_once('=') else {continue;};
             match key {
                 "slot"=>if let Ok(v)=value.parse::<u8>() {if v<6 {c.slot=v;}},
                 "seed"=>if let Ok(v)=value.parse(){c.seed=v;},
                 "survival"=>c.survival=value=="1",
                 "graphics"=>if let Ok(v)=value.parse::<u8>(){if v<3 {c.graphics=v;}},
-                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=1 {c.generator=v;}},
+                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=2 {c.generator=v;}},
+                "expedition"=>c.expedition=value=="1",
                 "palette"=>if let Ok(v)=value.parse::<u8>(){if v<=2 {c.palette=v;}},
                 "recipe"=>{
                     let Ok(v)=value.split(',').map(str::parse::<u16>).collect::<Result<Vec<_>,_>>() else {continue;};

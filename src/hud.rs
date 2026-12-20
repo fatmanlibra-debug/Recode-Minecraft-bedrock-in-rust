@@ -22,6 +22,7 @@ pub struct Layout {
     pub craft: Rect,
     pub recipe:Rect,
     pub eat:Rect,
+    pub action:Rect,
     pub stick_radius: f32,
     pub slot: f32,
 }
@@ -47,7 +48,7 @@ impl Layout {
         let sprint = Rect::new(down.min.x, fly.min.y, down.max.x, fly.max.y);
         let small=(w*0.12).clamp(50.0,84.0);
         let top_button=|i:f32| Rect::new(8.0+i*(small+5.0),32.0,8.0+i*(small+5.0)+small,69.0);
-        let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);
+        let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);let action=top_button(4.0);
         Self {
             w,
             h,
@@ -55,7 +56,7 @@ impl Layout {
             jump,
             fly,
             down,
-            sprint, page, craft, recipe,eat,
+            sprint, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
             slot,
         }
@@ -70,6 +71,7 @@ pub enum HudPart {
     Craft,
     Recipe,
     Eat,
+    Action,
     RecipeInfo,
     Health,
     Jump,
@@ -157,6 +159,7 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     button(&mut commands,HudPart::Craft,"MAKE");
     button(&mut commands,HudPart::Recipe,"RECIPE");
     button(&mut commands,HudPart::Eat,"EAT");
+    button(&mut commands,HudPart::Action,"USE");
     text_node(&mut commands,HudPart::RecipeInfo,12.0,"");
     text_node(&mut commands,HudPart::Health,15.0,"");
     button(&mut commands, HudPart::Jump, "JUMP");
@@ -241,10 +244,11 @@ pub fn update_hud(
     let Ok(window) = windows.get_single() else { return; };
     let layout = Layout::new(window.width(), window.height());
     let (w, h) = (layout.w, layout.h);
-    let (pos, flying) = player
+    let (pos, flying, rafting) = player
         .get_single()
-        .map(|(t, p)| (t.translation, p.flying))
-        .unwrap_or((Vec3::ZERO, false));
+        .map(|(t, p)| (t.translation, p.flying,p.rafting))
+        .unwrap_or((Vec3::ZERO, false,false));
+    let swimming=world.submerged(pos) || world.submerged(pos-Vec3::Y*1.12);
     let dt = time.delta_secs().max(0.0001);
     *fps = *fps * 0.95 + (1.0 / dt) * 0.05;
     if hotbar.label_timer > 0.0 {
@@ -271,6 +275,7 @@ pub fn update_hud(
             }
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x,r.max.y-16.0,r.max.x,r.max.y)); }
             HudPart::Page => place(&mut node,layout.page),
+            HudPart::Action=>place(&mut node,layout.action),
             HudPart::Craft | HudPart::Recipe | HudPart::Eat => {
                 let r=match *part {HudPart::Craft=>layout.craft,HudPart::Recipe=>layout.recipe,_=>layout.eat};place(&mut node,r);
                 if let Some(mut v)=vis {let want=if hotbar.survival{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
@@ -293,7 +298,7 @@ pub fn update_hud(
             HudPart::Down => {
                 place(&mut node, layout.down);
                 if let Some(mut v) = vis {
-                    let want = if flying { Visibility::Inherited } else { Visibility::Hidden };
+                    let want = if flying || swimming { Visibility::Inherited } else { Visibility::Hidden };
                     if *v != want { *v = want; }
                 }
             }
@@ -346,14 +351,14 @@ pub fn update_hud(
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
-                let line=if hotbar.survival {format!("Health {:.0}/20 · Food {:.0}/20 · Air {:.0}/20 · {}/{}",vitals.health,vitals.hunger,vitals.oxygen,hotbar.page+1,PAGE_COUNT)}
-                else {format!("Creative · Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
+                let line=if hotbar.survival {format!("Health {:.0}/20 | Food {:.0}/20 | Air {:.0}/20 | {}/{}",vitals.health,vitals.hunger,vitals.oxygen,hotbar.page+1,PAGE_COUNT)}
+                else {format!("Creative | Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
                 if text.0!=line{text.0=line;}
             }}
             HudPart::RecipeInfo => {
                 let line=if !hotbar.survival {String::new()} else if let Some(r)=hotbar.selected_recipe(){
                     let extra=r.extra.map(|(id,c)|format!(" + {c} {}",crate::blocks::Block::from_u8(id).name())).unwrap_or_default();
-                    format!("{} {}{} → {} {}",r.cost,crate::blocks::Block::from_u8(r.input).name(),extra,r.amount,crate::blocks::Block::from_u8(r.output).name())
+                    format!("{} {}{} -> {} {}",r.cost,crate::blocks::Block::from_u8(r.input).name(),extra,r.amount,crate::blocks::Block::from_u8(r.output).name())
                 } else {String::new()};
                 if text.0!=line{text.0=line;}
             }
@@ -367,7 +372,7 @@ pub fn update_hud(
                 let clock = ((t * 24.0 + 6.0) % 24.0) as i32;
                 let min = (((t * 24.0 + 6.0) % 1.0) * 60.0) as i32;
                 let line = format!(
-                    "{} · {:.0} {:.0} {:.0} · {:.0} FPS · {:02}:{:02}{}",
+                    "{} | {:.0} {:.0} {:.0} | {:.0} FPS | {:02}:{:02}{}",
                     world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),
                     pos.x,
                     pos.y,
@@ -375,7 +380,7 @@ pub fn update_hud(
                     *fps,
                     clock,
                     min,
-                    if flying { "   FLYING" } else { "" }
+                    if rafting {" RAFT"} else if flying { " FLYING" } else if swimming {" DIVING"} else { "" }
                 );
                 if text.0 != line {
                     text.0 = line;
@@ -399,7 +404,7 @@ mod layout_tests {
             let l=Layout::new(w,h);
             for r in l.slots {
                 assert!(r.min.x>=0.0 && r.max.x<=w && r.max.y<=h);
-                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat] {assert!(!overlaps(r,b));}
+                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat,l.action] {assert!(!overlaps(r,b));}
             }
         }
     }

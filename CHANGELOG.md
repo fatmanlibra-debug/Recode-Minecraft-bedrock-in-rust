@@ -1,3 +1,11 @@
+# Tides 0.8.0
+
+- Versioned ocean terrain, five marine habitats, submerged structures and waterlogged vegetation.
+- 27 additional block and item types, seven inventory pages, marine creatures, fishing, raft, dive mask, air bell and sponge.
+- Stable opaque merged water geometry, underwater visibility and touch dive controls.
+- Reef expedition launcher shortcut, Diver workshop pack and backward-compatible save fields.
+- See [Tides guide](TIDES.md) for mechanics, recipes, compatibility and release gates.
+
 # 0.7.0 — Frontier development update
 
 - Redesigned native launcher with world settings, instant pack locker, and versions page.

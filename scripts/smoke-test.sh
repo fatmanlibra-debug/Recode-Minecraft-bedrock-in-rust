@@ -65,7 +65,7 @@ if [ "$play_found" != 1 ]; then echo "Launcher PLAY WORLD button not found"; exi
 sleep 5
 adb shell run-as "$PKG" cat files/launch.txt > launch-profile.txt
 grep -q "^survival=1$" launch-profile.txt
-grep -q "^generator=1$" launch-profile.txt
+grep -q "^generator=2$" launch-profile.txt
 grep -q "^recipe=4,2,27,2$" launch-profile.txt
 # Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
 sleep 2
@@ -162,3 +162,38 @@ if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|
 fi
 echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
 
+
+# Independent new-world reef expedition: proves launcher selection reaches actual underwater gameplay.
+# Clear only the isolated CI emulator installation, never a user's phone.
+adb shell pm clear "$PKG"
+adb logcat -c
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+tap_text 'START REEF EXPEDITION'
+sleep 8
+adb shell run-as "$PKG" cat files/launch.txt > reef-profile.txt
+grep -q '^generator=2$' reef-profile.txt
+grep -q '^expedition=1$' reef-profile.txt
+grep -q '^survival=1$' reef-profile.txt
+require_game_foreground reef-start
+for attempt in 1 2 3 4; do
+  adb logcat -d > reef-logcat.txt
+  grep -q 'TIDES_ENV submerged=true' reef-logcat.txt && break
+  sleep 2
+done
+grep -q 'TIDES_ENV submerged=true' reef-logcat.txt
+adb exec-out screencap -p > reef-start.png
+for frame in 1 2 3 4; do
+  adb exec-out screencap -p > "reef-stationary-$frame.png"
+  sleep 0.3
+done
+# Dive and turn; mobile swim controls are visible while immersed.
+adb shell input swipe $((W*79/100)) $((H*76/100)) $((W*79/100)) $((H*76/100)) 1000
+adb shell input swipe $((W*67/100)) $((H*46/100)) $((W*78/100)) $((H*51/100)) 900
+sleep 2
+require_game_foreground reef-movement
+adb exec-out screencap -p > reef-moving.png
+adb logcat -d > reef-logcat.txt
+if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT' reef-logcat.txt; then
+  echo "REEF SMOKE FAILED: crash or Bevy panic";exit 1
+fi
+echo "REEF SMOKE PASSED: actual submerged state and gameplay foreground"

@@ -30,6 +30,7 @@ struct SaveData {
     #[serde(default = "full_health")] hunger: f32,
     #[serde(default)] generator: u8,
     #[serde(default)] inventory_extra: [u16;18],
+    #[serde(default)] inventory_aquatic: [u16;27],
 }
 
 fn full_health() -> f32 { 20.0 }
@@ -53,16 +54,26 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     let save = load(&config);
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     // Old RON saves omit generator and therefore always regenerate legacy terrain.
-    let generator=save.as_ref().map(|s|s.generator.min(1)).unwrap_or(config.generator);
+    let generator=save.as_ref().map(|s|s.generator.min(2)).unwrap_or(config.generator);
     let mut world = VoxelWorld::new(seed,generator);
-    let spawn = world.find_spawn();
-    let init = if let Some(s) = save {
-        for (p, b) in &s.edits {
-            world.add_edit(IVec3::new(p[0], p[1], p[2]), Block::from_u8(*b));
+    if let Some(ref s)=save {
+        for (p,b) in &s.edits {world.add_edit(IVec3::new(p[0],p[1],p[2]),Block::from_u8(*b));}
+    }
+    let mut spawn = world.find_spawn();
+    world.ensure_chunk(crate::world::chunk_of(spawn.floor().as_ivec3()));
+    // Move the respawn above any tree/structure at the chosen dry column.
+    let cell=spawn.floor().as_ivec3();
+    for y in cell.y..crate::world::HEIGHT {
+        let p=IVec3::new(cell.x,y,cell.z);
+        if !world.get(p).is_solid() && !world.get(p+IVec3::Y).is_solid() && world.get(p-IVec3::Y).is_solid() {
+            spawn.y=y as f32;break;
         }
+    }
+    let init = if let Some(s) = save {
         let mut inventory=[0;BLOCK_COUNT];
         inventory[..21].copy_from_slice(&s.inventory.map(|n|n.min(999)));
-        inventory[21..].copy_from_slice(&s.inventory_extra.map(|n|n.min(999)));
+        inventory[21..39].copy_from_slice(&s.inventory_extra.map(|n|n.min(999)));
+        inventory[39..].copy_from_slice(&s.inventory_aquatic.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -74,14 +85,30 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             hunger:if s.hunger.is_finite(){s.hunger.clamp(0.0,20.0)}else{20.0},
         }
     } else {
+        let mut inventory=[0;BLOCK_COUNT];
+        let mut start=spawn;
+        if config.expedition && generator==2 {
+            if let Some(reef)=world.find_reef_start(){
+                'search: for dz in -3i32..=3 {for dx in -3i32..=3 {
+                    let candidate=reef+Vec3::new(dx as f32,0.0,dz as f32);
+                    let p=candidate.floor().as_ivec3();
+                    world.ensure_chunk(crate::world::chunk_of(p));
+                    if world.get(p).is_water() && world.get(p+IVec3::Y).is_water() && world.get(p+IVec3::Y*2).is_water() {
+                        start=candidate;inventory[Block::DiveMask as usize]=1;inventory[Block::DriedFish as usize]=3;
+                        break 'search;
+                    }
+                }}
+            }
+        }
+        info!("New world generator={} expedition={} feet={:?}",generator,config.expedition,start);
         InitialState {
-            pos: spawn,
+            pos: start,
             yaw: 0.0,
             pitch: -0.1,
             slot: 0,
             time: 0.2,
             flying: false,
-            page: 0, inventory: [0;BLOCK_COUNT], health: 20.0,hunger:20.0,
+            page: 0, inventory, health: 20.0,hunger:20.0,
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -118,7 +145,8 @@ fn write_save(
         edits: world.all_edits(),
         page: hotbar.page,
         inventory: hotbar.inventory[..21].try_into().expect("legacy inventory length"),
-        inventory_extra: hotbar.inventory[21..].try_into().expect("new inventory length"),
+        inventory_extra: hotbar.inventory[21..39].try_into().expect("Frontier inventory length"),
+        inventory_aquatic: hotbar.inventory[39..].try_into().expect("Tides inventory length"),
         health: vitals.health, hunger:vitals.hunger, generator:world.generator,
     };
     let path = config.world_path();
@@ -163,3 +191,17 @@ pub fn autosave(
     }
 }
 
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    #[test]
+    fn frontier_inventory_and_generator_roundtrip() {
+        let old=r#"(seed:12,pos:(1.0,25.0,2.0),yaw:0.0,pitch:0.0,slot:0,time:0.2,flying:false,edits:[((2,20,-1),20)],page:3,inventory:(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),inventory_extra:(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18),generator:1)"#;
+        let mut d:SaveData=ron::from_str(old).unwrap();
+        assert_eq!(d.generator,1);assert_eq!(d.inventory_extra[17],18);assert_eq!(d.inventory_aquatic,[0;27]);
+        d.generator=2;d.inventory_aquatic[17]=42;d.edits.push(([3,15,4],42));
+        let d:SaveData=ron::from_str(&ron::to_string(&d).unwrap()).unwrap();
+        assert_eq!(d.generator,2);assert_eq!(d.inventory_aquatic[17],42);assert_eq!(d.edits[1].1,42);
+    }
+}

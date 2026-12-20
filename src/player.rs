@@ -21,6 +21,7 @@ pub struct Player {
     pub vel: Vec3,
     pub on_ground: bool,
     pub flying: bool,
+    pub rafting: bool,
     pub yaw: f32,
     pub pitch: f32,
 }
@@ -39,6 +40,7 @@ pub struct PlayerInput {
     pub next_recipe: bool,
     pub eat: bool,
     pub next_page: bool,
+    pub action:bool,
 }
 
 #[derive(Resource)]
@@ -181,6 +183,7 @@ pub fn spawn_player(
                 vel: Vec3::ZERO,
                 on_ground: false,
                 flying: init.flying,
+                rafting:false,
                 yaw: init.yaw,
                 pitch: init.pitch,
             },
@@ -270,6 +273,7 @@ pub fn desktop_input(
     if keys.just_pressed(KeyCode::KeyC) { input.craft = true; }
     if keys.just_pressed(KeyCode::KeyR) {input.next_recipe=true;}
     if keys.just_pressed(KeyCode::KeyH) {input.eat=true;}
+    if keys.just_pressed(KeyCode::KeyG) {input.action=true;}
     if keys.just_pressed(KeyCode::KeyF) {
         input.toggle_fly = true;
     }
@@ -327,6 +331,18 @@ fn collides(world: &VoxelWorld, feet: Vec3) -> bool {
     false
 }
 
+/// Surface travel only where a liquid surface is actually present and there is headroom.
+pub fn raft_waterline(world:&VoxelWorld,feet:Vec3)->Option<f32>{
+    let p=feet.floor().as_ivec3();
+    for dy in -2..=1 {
+        let c=p+IVec3::Y*dy;
+        if world.get(c).is_water() && world.get(c+IVec3::Y)==Block::Air {
+            let y=world.liquid_surface(c)+0.20;
+            if (feet.y-y).abs()<2.1 && !collides(world,Vec3::new(feet.x,y,feet.z)){return Some(y);}
+        }
+    }
+    None
+}
 pub fn player_physics(
     time: Res<Time>,
     input: Res<PlayerInput>,
@@ -344,13 +360,14 @@ pub fn player_physics(
     tf.rotation = Quat::from_euler(EulerRot::YXZ, p.yaw, p.pitch, 0.0);
 
     if input.toggle_fly && !hotbar.survival {
-        p.flying = !p.flying;
+        p.flying = !p.flying;p.rafting=false;
         p.vel = Vec3::ZERO;
     }
 
     let mut feet = tf.translation - Vec3::Y * EYE;
-    let water_cell = IVec3::new(feet.x.floor() as i32, (feet.y + 0.5).floor() as i32, feet.z.floor() as i32);
-    let in_water = world.get(water_cell) == Block::Water;
+
+    let in_water = world.submerged(feet+Vec3::Y*0.5) || world.submerged(tf.translation);
+
 
     let fwd = Vec3::new(-p.yaw.sin(), 0.0, -p.yaw.cos());
     let right = Vec3::new(p.yaw.cos(), 0.0, -p.yaw.sin());
@@ -358,10 +375,18 @@ pub fn player_physics(
     if wish.length() > 1.0 {
         wish = wish.normalize();
     }
+    if p.rafting {
+        if input.jump||input.descend || raft_waterline(&world,feet).is_none(){p.rafting=false;}
+        else if let Some(y)=raft_waterline(&world,feet){
+            let next=feet+wish*6.4*dt;feet.y=y;
+            if let Some(y)=raft_waterline(&world,next){feet=Vec3::new(next.x,y,next.z);}
+            p.vel=Vec3::ZERO;p.on_ground=false;tf.translation=feet+Vec3::Y*EYE;return;
+        }
+    }
     let speed = if p.flying {
         11.0
     } else if in_water {
-        2.8
+        if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {4.5}else{3.2}
     } else if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {
         7.2
     } else {
@@ -375,11 +400,12 @@ pub fn player_physics(
     if p.flying {
         p.vel.y = (input.jump as i32 - input.descend as i32) as f32 * 8.0;
     } else if in_water {
-        p.vel.y -= 6.0 * dt;
-        if input.jump {
-            p.vel.y = (p.vel.y + 22.0 * dt).min(3.5);
-        }
-        p.vel.y *= (1.0 - 2.0 * dt).max(0.0);
+        // Swim along the view pitch. Explicit ascent/descent overrides pitch and idle sinks gently.
+        let target=if input.jump {3.8} else if input.descend {-3.3}
+            else if input.move_axis.y.abs()>0.12 {p.pitch.sin()*input.move_axis.y*speed}
+            else {-0.35};
+        p.vel.y+=(target-p.vel.y)*(1.0-(-7.0*dt).exp());
+        p.vel.y=p.vel.y.clamp(-4.5,4.5);
     } else {
         p.vel.y = (p.vel.y - 28.0 * dt).max(-45.0);
         if input.jump && p.on_ground {
@@ -475,7 +501,12 @@ pub fn block_interaction(
         let b = world.get(hit);
         if b.is_breakable() {
             if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,if b==Block::BerryBush {2} else {1}); }
-            dirty.0.extend(world.set_block(hit, Block::Air));
+            let replacement=world.replacement_after_break(hit);
+            if hotbar.survival && b==Block::Shell && hash2(hit.x,hit.z,world.seed^2201)>0.48 {
+                hotbar.add(Block::Pearl,1);
+                hotbar.notice="Found a pearl".into();hotbar.label_timer=3.0;
+            }
+            dirty.0.extend(world.set_block(hit,replacement));
             // Keep block breaking visually calm: no burst particles.
         }
     } else if input.place {
@@ -489,7 +520,24 @@ pub fn block_interaction(
             && !overlaps_player(feet, target)
         {
             let block = hotbar.block();
-            if hotbar.consume(block) { dirty.0.extend(world.set_block(target, block)); }
+            if !block.is_placeable() {
+                hotbar.notice=format!("{} is an inventory item",block.name());hotbar.label_timer=3.0;return;
+            }
+            if block.is_aquatic_plant() && cur!=Block::Water {
+                hotbar.notice="Marine plants need water".into();hotbar.label_timer=3.0;return;
+            }
+            if hotbar.consume(block) {
+                if block==Block::Sponge && cur==Block::Water {
+                    // Drain at most a 33-cell sphere; never destroy waterlogged flora or natural solids.
+                    dirty.0.extend(world.set_block(target,Block::WetSponge));
+                    for y in -2i32..=2 {for z in -2i32..=2 {for x in -2i32..=2 {
+                        if x*x+y*y+z*z<=4 {
+                            let p=target+IVec3::new(x,y,z);
+                            if world.get(p)==Block::Water {dirty.0.extend(world.set_block(p,Block::Air));}
+                        }
+                    }}}
+                }else{dirty.0.extend(world.set_block(target,block));}
+            }
         }
     }
 }
@@ -534,13 +582,13 @@ mod inventory_tests {
         assert!(h.consume(Block::Dirt));assert_eq!(h.count(Block::Dirt),1);
         h.add(Block::Dirt,u16::MAX);assert_eq!(h.count(Block::Dirt),999);
     }
-    #[test] fn four_pages_and_recipe_are_safe() {
+    #[test] fn seven_pages_and_recipe_are_safe() {
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::single(6,1,8,4)],..Default::default()};
         h.select(5);assert_eq!(h.block(),Block::Log);
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();h.cycle_page();assert_eq!(h.block(),Block::Bricks);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::Bricks);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);

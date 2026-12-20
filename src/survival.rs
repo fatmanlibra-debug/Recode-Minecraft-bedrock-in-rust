@@ -22,6 +22,19 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::double(8,2,13,1,37,2), Recipe::double(25,2,13,1,37,2),
         Recipe::double(26,2,13,1,37,2), Recipe::double(27,2,32,1,37,2),
         Recipe::double(3,2,16,1,36,2), Recipe::double(28,2,33,1,37,3),
+        Recipe::single(39,3,52,1), Recipe::single(40,3,52,1),
+        Recipe::single(46,4,47,4), Recipe::single(51,1,8,2),
+        Recipe::double(47,2,45,1,49,2),
+        Recipe::double(46,2,48,1,49,2),
+        Recipe::double(19,2,52,1,54,1),
+        Recipe::double(46,3,19,2,53,1),
+        Recipe::double(55,1,65,1,56,2),
+        Recipe::double(45,1,48,2,49,4),
+        Recipe::single(50,4,17,2), Recipe::single(51,2,52,1),
+        Recipe::single(50,1,65,4),Recipe::single(39,4,62,2),
+        Recipe::double(52,3,51,2,57,1),Recipe::double(51,2,62,1,58,1),
+        Recipe::double(60,1,13,1,59,1),Recipe::double(44,4,46,1,61,2),
+        Recipe::double(14,3,62,1,63,1),Recipe::single(64,2,46,2),
     ]);
     list
 }
@@ -53,12 +66,24 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     if !hotbar.survival {return;}
     let Ok((mut camera,mut p))=player.get_single_mut() else {return;};
     let dt=time.delta_secs().min(0.05);
-    let submerged=world.get(camera.translation.floor().as_ivec3())==Block::Water;
-    vitals.oxygen=(vitals.oxygen+if submerged {-1.5*dt} else {7.0*dt}).clamp(0.0,20.0);
+    let submerged=world.submerged(camera.translation);
+    // An air bell is a reusable stationary breathing point, not global immunity.
+    let cell=camera.translation.floor().as_ivec3();
+    let near_bell=submerged && (-2i32..=2).any(|x|(-2i32..=2).any(|z|(-1i32..=1).any(|y|{
+        let p=cell+IVec3::new(x,y,z);world.get(p)==Block::AirBell &&
+        camera.translation.distance_squared(p.as_vec3()+Vec3::splat(0.5))<6.25
+    })));
+    let drain=if hotbar.count(Block::DiveMask)>0 {0.55}else{1.5};
+    vitals.oxygen=(vitals.oxygen+if submerged && !near_bell {-drain*dt} else {7.0*dt}).clamp(0.0,20.0);
     let moving=input.move_axis.length()>0.15;
     vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
-    if input.eat && vitals.hunger<20.0 && hotbar.consume(Block::BerryBush) {
-        vitals.hunger=(vitals.hunger+5.0).min(20.0);hotbar.notice="Ate berries · restored 5 food".into();hotbar.label_timer=3.0;
+    if input.eat && vitals.hunger<20.0 {
+        for (food,restore) in [(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
+            if hotbar.consume(food) {
+                vitals.hunger=(vitals.hunger+restore).min(20.0);
+                hotbar.notice=format!("Ate {} (+{} food)",food.name(),restore);hotbar.label_timer=3.0;break;
+            }
+        }
     }
     if vitals.oxygen<=0.0 || vitals.hunger<=0.0 {vitals.health=(vitals.health-0.8*dt).max(0.0);}
     else if vitals.hunger>17.0 && vitals.health<20.0 {vitals.health=(vitals.health+0.25*dt).min(20.0);vitals.hunger=(vitals.hunger-0.04*dt).max(0.0);}
@@ -95,7 +120,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         if distance<1.65 && mob.cooldown<=0.0 {vitals.health=(vitals.health-2.0).max(0.0);mob.cooldown=1.2;}
     }
     if vitals.health<=0.0 {
-        camera.translation=spawn.0+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;
+        camera.translation=spawn.0+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;p.rafting=false;
         vitals.health=20.0;vitals.hunger=20.0;vitals.oxygen=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn();}return;
     }
     vitals.spawn_timer+=dt;
@@ -112,3 +137,25 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     }
 }
 
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn all_builtin_recipes_valid_and_aquatic_progression(){
+        let recipes=recipes(&LaunchConfig::default());
+        for r in &recipes{
+            for id in [r.input,r.output]{assert!(id>0 && (id as usize)<crate::blocks::BLOCK_COUNT && id!=10&&id!=11);}
+            assert_ne!(r.input,r.output);
+            if let Some((id,c))=r.extra{assert_ne!(id,r.input);assert_ne!(id,r.output);assert!(c>0);}
+        }
+        let mut h=Hotbar{survival:true,recipes,..Default::default()};
+        h.page=5;h.select(4); // Woven reed
+        assert_eq!(h.block(),Block::WovenReed);
+        h.add(Block::WovenReed,3);h.add(Block::Driftwood,2);
+        h.craft();assert_eq!(h.count(Block::Raft),1);assert_eq!(h.count(Block::Driftwood),0);
+        h.page=6;h.select(3); // Soaked sponge
+        assert_eq!(h.block(),Block::WetSponge);
+        h.add(Block::WetSponge,1);h.add(Block::Coal,1);h.craft();assert_eq!(h.count(Block::Sponge),1);
+    }
+}

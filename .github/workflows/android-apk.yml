@@ -15,6 +15,19 @@ permissions:
   contents: write
 
 jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tides-core
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libudev-dev libgl1-mesa-dev
+      - run: cargo test --lib
   build:
     runs-on: ubuntu-latest
     steps:
@@ -143,12 +156,15 @@ jobs:
             stationary-*.png
             smoke-screenshot.png
             smoke-logcat.txt
+            reef-*.png
+            reef-profile.txt
+            reef-logcat.txt
           if-no-files-found: ignore
 
   publish:
     name: Publish GitHub Release
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    needs: smoke-test
+    needs: [smoke-test, core-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Download verified APK
@@ -160,7 +176,7 @@ jobs:
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          name: Voxelwild 0.7.0 (build ${{ github.run_number }})
+          name: Voxelwild Tides 0.8.0 (build ${{ github.run_number }})
           tag_name: voxelwild-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           make_latest: true

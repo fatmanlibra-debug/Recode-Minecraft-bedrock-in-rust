@@ -1,5 +1,6 @@
 mod blocks;
 mod launch;
+mod marine;
 mod survival;
 mod hud;
 mod mods;
@@ -37,6 +38,8 @@ fn main() {
         .insert_resource(player::Hotbar { survival: config.survival, recipes: crate::survival::recipes(&config), ..default() })
         .insert_resource(config)
         .init_resource::<survival::Vitals>()
+        .init_resource::<marine::MarineClock>()
+        .init_resource::<marine::Fishing>()
         .init_resource::<player::Selection>()
         .init_resource::<world::DirtyChunks>()
         .init_resource::<world::LoadedChunks>()
@@ -50,7 +53,7 @@ fn main() {
         .add_systems(PreStartup, (blocks::setup_atlas, save::init_world))
         .add_systems(
             Startup,
-            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos, survival::setup),
+            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos, survival::setup, marine::setup),
         )
         .add_systems(
             Update,
@@ -60,6 +63,7 @@ fn main() {
                 touch::touch_input,
                 player::player_physics,
                 player::update_selection,
+                marine::tick,
                 survival::tick,
                 player::block_interaction,
                 world::stream_chunks,
@@ -71,6 +75,7 @@ fn main() {
             (
                 player::update_particles,
                 player::animate_hand,
+                marine::update_models,
                 world::adapt_render_distance.run_if(|c: Res<launch::LaunchConfig>| c.graphics == 2),
                 player::draw_selection.run_if(|c: Res<launch::LaunchConfig>| c.graphics != 0),
                 sky::update_sky,

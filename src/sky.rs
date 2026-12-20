@@ -153,7 +153,7 @@ pub fn update_sky(
     mut bodies: Query<(&mut Transform, &mut Visibility, &SkyBody), Without<Player>>,
     mut stars: Query<(&mut Transform, &mut Visibility), (With<Stars>, Without<Player>, Without<SkyBody>)>,
     mut clouds: Query<
-        (&mut Transform, &Cloud),
+        (&mut Transform, &mut Visibility, &Cloud),
         (Without<Player>, Without<SkyBody>, Without<Stars>),
     >,
     mut transition: Local<(Vec4, f32)>,
@@ -180,18 +180,21 @@ pub fn update_sky(
         pt.translation.y.floor() as i32,
         pt.translation.z.floor() as i32,
     );
-    let surface=world.get(head+IVec3::Y)!=Block::Water;
+    let surface=!world.get(head+IVec3::Y).is_water();
     let threshold=if underwater_res.0 {0.925} else {0.825};
-    let underwater = world.get(head) == Block::Water && (!surface || pt.translation.y.fract() < threshold);
+    let underwater = world.get(head).is_water() && (!surface || pt.translation.y.fract() < threshold);
     let target=if underwater {1.0} else {0.0};
     transition.1 += (target-transition.1)*(1.0-(-dt.min(0.1)*9.0).exp());
     if underwater_res.0 != underwater {
         underwater_res.0 = underwater;
+        info!("TIDES_ENV submerged={} position={:?}",underwater,pt.translation);
     }
     let end = (dist.0 * 16) as f32;
-    let fog_col = sky.lerp(Vec3::new(0.08,0.22,0.45)*(0.3+0.7*day), transition.1);
-    let start=end*0.5+(0.5-end*0.5)* transition.1;
-    let far=end-4.0+(22.0-(end-4.0))* transition.1;
+    let fog_col = sky.lerp(Vec3::new(0.075,0.30,0.42)*(0.55+0.45*day), transition.1);
+    let depth=(crate::world::SEA as f32+0.875-pt.translation.y).max(0.0);
+    let underwater_far=(29.0-depth*0.45).max(15.0);
+    let start=end*0.5+(1.5-end*0.5)* transition.1;
+    let far=end-4.0+(underwater_far-(end-4.0))* transition.1;
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);
     if clear.0!=fog_color {clear.0 = fog_color;}
     for mut f in &mut fog {
@@ -204,7 +207,7 @@ pub fn update_sky(
     let dusk_tint = Vec3::new(1.0, 0.80, 0.66);
     let mut tint = night_tint.lerp(Vec3::ONE, day);
     tint = tint.lerp(tint * dusk_tint, dusk * 0.6);
-    tint *= Vec3::ONE.lerp(Vec3::new(0.6,0.8,1.0), transition.1);
+    // Underwater tint is baked per face; only fog changes on crossing the surface.
     let new_tint = tint.extend(0.0);
     if (new_tint - transition.0).abs().max_element() > 0.004 {
         transition.0 = new_tint;
@@ -228,15 +231,16 @@ pub fn update_sky(
         tf.translation = pt.translation + dir * 450.0;
         tf.look_at(pt.translation, Vec3::Y);
         let up = if *body == SkyBody::Sun { elev > -0.15 } else { elev < 0.15 };
-        *vis = if up { Visibility::Inherited } else { Visibility::Hidden };
+        *vis = if up && !underwater { Visibility::Inherited } else { Visibility::Hidden };
     }
     for (mut tf, mut vis) in &mut stars {
         tf.translation = pt.translation;
         tf.rotation = Quat::from_rotation_z(a);
-        *vis = if night > 0.45 { Visibility::Inherited } else { Visibility::Hidden };
+        *vis = if night > 0.45 && !underwater { Visibility::Inherited } else { Visibility::Hidden };
     }
 
-    for (mut tf, cloud) in &mut clouds {
+    for (mut tf, mut vis, cloud) in &mut clouds {
+        *vis=if underwater {Visibility::Hidden}else{Visibility::Inherited};
         tf.translation.x += cloud.speed * dt;
         let dx = tf.translation.x - pt.translation.x;
         let dz = tf.translation.z - pt.translation.z;

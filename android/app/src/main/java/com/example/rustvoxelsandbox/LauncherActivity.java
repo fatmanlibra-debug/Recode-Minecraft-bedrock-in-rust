@@ -43,10 +43,10 @@ public final class LauncherActivity extends Activity {
     private int activeTab=0;
     private static final String LEGACY_PACKAGE="com.voxelwild.legacy06";
     private static final String LEGACY="https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6";
-    private static final int INK=0xff121a1e, PANEL=0xff1e2b30, EDGE=0xff3d5054, TEXT=0xffe7eee9, MUTED=0xffa4b8b7, ACCENT=0xffacd18d;
+    private static final int INK=0xff121a1e, PANEL=0xff1e2b30, EDGE=0xff3d5054, TEXT=0xffe7eee9, MUTED=0xffa4b8b7, ACCENT=0xff8dd4ca;
     private EditText name, seed;
     private TextView details, status;
-    private Button play;
+    private Button play, expedition;
     private int current = 0;
     private JSONArray packs = new JSONArray();
 
@@ -102,7 +102,7 @@ public final class LauncherActivity extends Activity {
     private void buildUi(){
         LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(16),dp(16),dp(16),dp(12));
         TextView title=heading(outer,"VOXELWILD",28);title.setLetterSpacing(0.08f);
-        TextView version=label("Frontier / 0.7.0",14);version.setTextColor(ACCENT);outer.addView(version);
+        TextView version=label("Tides / 0.8.0",14);version.setTextColor(ACCENT);outer.addView(version);
         LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);
         playTab=button(tabs,"Play",v->showTab(0));lockerTab=button(tabs,"Locker",v->showTab(1));versionsTab=button(tabs,"Versions",v->showTab(2));
         for(Button b:new Button[]{playTab,lockerTab,versionsTab}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(8),dp(2),dp(8));b.setLayoutParams(lp);}
@@ -113,11 +113,15 @@ public final class LauncherActivity extends Activity {
         String[] names=new String[SLOTS];for(int i=0;i<SLOTS;i++)names[i]="World "+(i+1);
         worlds=spinner(worldCard,names);worlds.setSelection(current);
         name=field(worldCard,"World name");details=label("",14);details.setTextColor(MUTED);worldCard.addView(details);
-        play=button(worldCard,"PLAY WORLD",v->launch());primary(play);
+        play=button(worldCard,"PLAY WORLD",v->launch(false));primary(play);
+        expedition=button(worldCard,"START REEF EXPEDITION",v->{
+            if(locked()){status.setText("Choose an unused slot for a reef expedition.");return;}
+            generation.setSelection(2);modes.setSelection(1);launch(true);
+        });
         LinearLayout settings=card(playPage);heading(settings,"World settings",18);
         addLabel(settings,"Seed");seed=field(settings,"0–4294967295");seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         addLabel(settings,"Game mode");modes=spinner(settings,new String[]{"Creative — unlimited blocks","Survival — collect, craft and eat"});
-        addLabel(settings,"World generation");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)"});
+        addLabel(settings,"World generation");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)"});
         addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Safe — calm HUD, fixed distance","Low — 2-chunk view","Adaptive — performance scaling"});
         button(settings,"World packs",v->showTab(1));
         LinearLayout backup=card(playPage);heading(backup,"World backup",18);
@@ -125,7 +129,7 @@ public final class LauncherActivity extends Activity {
         heading(lockerPage,"Pack locker",23);lockerPage.addView(label("Install a pack for the selected world. Your supported changes apply at the next launch.",15));
         button(lockerPage,"Import behavior or resource pack",v->openPack());packList=vertical();lockerPage.addView(packList);
         heading(versionsPage,"Game versions",23);LinearLayout currentCard=card(versionsPage);
-        heading(currentCard,"Frontier 0.7.0",19);currentCard.addView(label("Current installed edition. New worlds can also use the classic terrain generator.",15));
+        heading(currentCard,"Tides 0.8.0",19);currentCard.addView(label("Current installed edition. The Tides, Frontier and Classic terrain generators remain available for new worlds.",15));
         primary(button(currentCard,"Play current edition",v->showTab(0)));
         LinearLayout classic=card(versionsPage);heading(classic,"Classic 0.6.0",19);
         classic.addView(label("A separate legacy engine edition with its own worlds. Install once, then launch it from here. Android asks for confirmation.",15));
@@ -143,7 +147,7 @@ public final class LauncherActivity extends Activity {
         try{Intent launch=getPackageManager().getLaunchIntentForPackage(LEGACY_PACKAGE);if(launch!=null){startActivity(launch);return;}}
         catch(Exception ignored){}
         new AlertDialog.Builder(this).setTitle("Classic 0.6.0 edition")
-            .setMessage("The separate APK is published only after its own tests pass. Open its release page to install it. It will not replace Frontier or share its save files.")
+            .setMessage("The separate APK is published only after its own tests pass. Open its release page to install it. It will not replace Tides or share its save files.")
             .setPositiveButton("Open Classic release",(d,w)->browse(LEGACY)).setNegativeButton("Cancel",null).show();
     }
     private JSONArray recipesOf(JSONObject p){JSONArray a=p.optJSONArray("recipes");return a==null?new JSONArray():a;}
@@ -152,7 +156,7 @@ public final class LauncherActivity extends Activity {
     private void ensureBuiltins(){
         try{
             // Persisted IDs remain stable across app upgrades. All content is original project data.
-            String[][] items={{"builtin:trailcraft","Trailcraft","behavior","4,2,27,2;8,1,37,1,13,1;15,2,3,1"},{"builtin:autumn","Amber woodland","resource","1"},{"builtin:coastal","Coastal stone","resource","2"}};
+            String[][] items={{"builtin:trailcraft","Trailcraft","behavior","4,2,27,2;8,1,37,1,13,1;15,2,3,1"},{"builtin:autumn","Amber woodland","resource","1"},{"builtin:coastal","Coastal stone","resource","2"},{"builtin:divers","Diver workshop","behavior","40,2,62,1;45,1,48,2,46,2;51,3,8,8"}};
             for(String[] it:items){boolean found=false;for(int i=0;i<packs.length();i++)if(it[0].equals(packs.getJSONObject(i).optString("uuid")))found=true;if(found)continue;
                 JSONObject p=new JSONObject();p.put("uuid",it[0]);p.put("name",it[1]);p.put("kind",it[2]);p.put("builtin",true);JSONArray recipes=new JSONArray();
                 if("behavior".equals(it[2]))for(String recipe:it[3].split(";"))recipes.put(recipe);else p.put("palette",Integer.parseInt(it[3]));
@@ -195,7 +199,7 @@ public final class LauncherActivity extends Activity {
         seed.setText(prefs.getString(key("seed"),String.valueOf(20260L + current * 7919L)));
         seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
         modes.setSelection(prefs.getInt(key("mode"),locked()?0:1)==1?1:0);
-        generation.setSelection(prefs.getInt(key("generator"),locked()?0:1)==1?1:0);
+        generation.setSelection(Math.max(0,Math.min(2,prefs.getInt(key("generator"),locked()?0:2))));
         generation.setEnabled(!locked());
         // Changing an existing world between creative and survival would invalidate inventory semantics.
         modes.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
@@ -214,6 +218,7 @@ public final class LauncherActivity extends Activity {
     }
     private Set<String> enabledPacks() { return new HashSet<>(prefs.getStringSet(key("packs"),Collections.emptySet())); }
     private void refreshDetails() {
+        if(expedition!=null)expedition.setVisibility(locked()?View.GONE:View.VISIBLE);
         details.setText((locked()?"Saved world · seed, generation and mode locked":"New world · choose terrain and mode")
             + "\nPacks: " + enabledPacks().size() + " active · " + packs.length() + " available");
     }
@@ -225,7 +230,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.7");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.8");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}
@@ -331,7 +336,7 @@ public final class LauncherActivity extends Activity {
                 try{output=atomic.startWrite();output.write(world);atomic.finishWrite(output);}
                 catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
                 String k="world_"+slot+"_";
-                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",Math.max(0,Math.min(1,meta.optInt("generator",0)))).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
+                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",Math.max(0,Math.min(2,meta.optInt("generator",0)))).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
                 runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);readWorld();status.setText("Backup restored into an unused slot.");});
             }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
         }).start();
@@ -453,11 +458,20 @@ public final class LauncherActivity extends Activity {
             case "minecraft:stone_bricks":return 27;case "minecraft:basalt":return 29;case "minecraft:granite":return 30;
             case "minecraft:gold_ore":return 31;case "minecraft:quartz_ore":return 32;case "minecraft:amethyst_block":return 33;
             case "minecraft:ice":return 34;case "minecraft:packed_ice":return 35;case "minecraft:terracotta":return 36;case "minecraft:glowstone":return 37;
+            case "minecraft:kelp":return 39;case "minecraft:seagrass":return 40;
+            case "minecraft:prismarine":return 46;case "minecraft:sea_lantern":return 49;
+            case "minecraft:sponge":return 59;case "minecraft:wet_sponge":return 60;
+            case "voxelwild:pearl":return 45;case "voxelwild:reef_brick":return 47;
+            case "voxelwild:tide_crystal":return 48;case "voxelwild:driftwood":return 51;
+            case "voxelwild:woven_reed":return 52;case "voxelwild:air_bell":return 53;
+            case "voxelwild:dive_mask":return 54;case "voxelwild:fish":return 55;
+            case "voxelwild:cured_fish":return 56;case "voxelwild:raft":return 57;
+            case "voxelwild:fishing_rod":return 58;case "voxelwild:sea_salt":return 65;
             default:return 0;
         }
     }
     private static int textureTile(String name){
-        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"}};
+        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"},{"kelp"},{"seagrass"},{"amber_coral"},{"rose_coral"},{"indigo_coral"},{"spiral_shell"},{"pearl"},{"reef_stone","prismarine"},{"reef_brick"},{"tide_crystal"},{"sea_lamp","sea_lantern"},{"saltstone"},{"driftwood"},{"woven_reed"},{"air_bell"},{"dive_mask"},{"silverfin"},{"cured_fish"},{"reed_raft"},{"fishing_rod"},{"sponge"},{"wet_sponge"},{"shell_tile"},{"rope"},{"anchor"},{"barnacle_stone"},{"sea_salt"}};
         for(int i=0;i<known.length;i++)for(String k:known[i])if(k.equals(name))return i;
         return -1;
     }
@@ -472,7 +486,7 @@ public final class LauncherActivity extends Activity {
             return out.toString();
         }finally{if(scaled!=null&&scaled!=b)scaled.recycle();b.recycle();}
     }
-    private void launch() {
+    private void launch(boolean reef) {
         if(busy||!saveWorld())return;
         try {
             StringBuilder config=new StringBuilder();
@@ -480,7 +494,8 @@ public final class LauncherActivity extends Activity {
                   .append("seed=").append(seed.getText().toString().trim()).append('\n')
                   .append("survival=").append(modes.getSelectedItemPosition()==1?1:0).append('\n')
                   .append("graphics=").append(graphics.getSelectedItemPosition()).append('\n')
-                  .append("generator=").append(generation.getSelectedItemPosition()).append('\n');
+                  .append("generator=").append(generation.getSelectedItemPosition()).append('\n')
+                  .append("expedition=").append(reef?1:0).append('\n');
             Set<String> active=enabledPacks();int count=0,palette=0;TreeMap<Integer,String> tiles=new TreeMap<>();
             for(int i=0;i<packs.length();i++){
                 JSONObject p=packs.getJSONObject(i);
@@ -488,7 +503,7 @@ public final class LauncherActivity extends Activity {
                 JSONArray recipes=recipesOf(p);
                 for(int j=0;j<recipes.length()&&count<128;j++,count++)config.append("recipe=").append(recipes.getString(j)).append('\n');
                 if(p.optInt("palette",0)>0)palette=p.optInt("palette");
-                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<40&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
+                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<67&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
             }
             config.append("palette=").append(palette).append('\n');
             for(Map.Entry<Integer,String> entry:tiles.entrySet())config.append("texture=").append(entry.getKey()).append(',').append(entry.getValue()).append('\n');
