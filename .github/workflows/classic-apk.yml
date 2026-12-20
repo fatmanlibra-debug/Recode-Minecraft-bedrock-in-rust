@@ -2,9 +2,6 @@ name: Build Classic 0.6 side-by-side APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [".github/workflows/classic-apk.yml"]
 
 permissions:
   contents: write
@@ -166,7 +163,7 @@ jobs:
         with:
           name: Voxelwild Classic 0.6.0 (side-by-side edition)
           tag_name: voxelwild-legacy-0.6
-          target_commitish: e5b3d413828dfb4ad22be11fa9aae7fa30b80c5e
+          target_commitish: ${{ github.sha }}
           make_latest: false
           generate_release_notes: false
           body: "Pinned 0.6.0 engine rebuilt with an independent package ID and save directory. Install alongside Frontier; never replace or downgrade your main app."

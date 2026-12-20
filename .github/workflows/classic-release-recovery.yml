@@ -1,0 +1,41 @@
+name: Publish verified Classic APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/classic-release-recovery.yml"]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact prior Classic build and both emulator gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/runs/50667932107/jobs" > jobs.json
+          jq -e '[.jobs[] | select(.name=="build" and .conclusion=="success")] | length == 1' jobs.json
+          jq -e '[.jobs[] | select((.name=="Emulator smoke test (API 33)" or .name=="Emulator smoke test (API 35)") and .conclusion=="success")] | length == 2' jobs.json
+      - name: Download already tested APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-classic-apk
+          run-id: 50667932107
+          github-token: ${{ github.token }}
+          path: release
+      - name: Validate release size
+        run: test "$(stat -c%s release/voxelwild-classic-0.6.apk)" -lt 2000000000
+      - name: Publish verified Classic APK
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild Classic 0.6.0 (side-by-side edition)
+          tag_name: voxelwild-legacy-0.6
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          body: "Built from pinned source e5b3d413828dfb4ad22be11fa9aae7fa30b80c5e in CI run 50667932107. Both Android 13 and 15 emulator checks passed. Independent package ID and save directory; install alongside Frontier without downgrading the main app."
+          files: release/voxelwild-classic-0.6.apk
+          fail_on_unmatched_files: true
