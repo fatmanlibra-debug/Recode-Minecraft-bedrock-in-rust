@@ -38,6 +38,8 @@ impl Layout {
         let jump = Rect::new(w - btn - 24.0, h - btn - 24.0, w - 24.0, h - 24.0);
         let fly = Rect::new(jump.min.x, jump.min.y - btn - 12.0, jump.max.x, jump.min.y - 12.0);
         let down = Rect::new(jump.min.x - btn - 14.0, jump.min.y, jump.min.x - 14.0, jump.max.y);
+        // Sprint sits beside the flight toggle, clear of the hotbar at the bottom edge.
+        let sprint = Rect::new(down.min.x, fly.min.y, down.max.x, fly.max.y);
         Self {
             w,
             h,
@@ -45,7 +47,7 @@ impl Layout {
             jump,
             fly,
             down,
-            sprint: down,
+            sprint,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
             slot,
         }
