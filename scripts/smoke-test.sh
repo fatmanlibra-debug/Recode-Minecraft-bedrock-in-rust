@@ -12,6 +12,33 @@ sleep 2
 adb shell input tap 510 190 || true
 sleep 48
 
+dump_shot() {
+  # Prints a downscaled JPEG as base64 so the picture can be read from the CI log.
+  local name="$1"
+  adb exec-out screencap -p > "$name.png" || return 0
+  if command -v convert >/dev/null 2>&1; then
+    convert "$name.png" -resize 960x -quality 55 "$name.jpg" && cp "$name.jpg" "$name.out"
+  else
+    cp "$name.png" "$name.out"
+  fi
+  echo "===IMG $name BEGIN==="
+  base64 -w 200 "$name.out"
+  echo "===IMG $name END==="
+}
+
+dump_shot shot1_start
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+W=${SIZE%x*}; H=${SIZE#*x}
+# The game is landscape; touch coordinates follow the physical (portrait) panel on some images,
+# so swipe along both axes to make sure movement and look input are exercised.
+adb shell input swipe $((W/5)) $((H/2)) $((W/5)) $((H/3)) 3000 &
+adb shell input swipe $((W*3/4)) $((H/2)) $((W*3/4+300)) $((H/2)) 1500 &
+sleep 4
+dump_shot shot2_moving
+adb shell input tap $((W*3/4)) $((H/2))
+sleep 2
+dump_shot shot3_after_tap
+
 PID=$(adb shell pidof "$PKG" | tr -d '\r')
 ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
 adb exec-out screencap -p > smoke-screenshot.png || true
