@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.rustvoxelsandbox'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.example.rustvoxelsandbox'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.4.0'
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    // Version 4.0.0 matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
+    implementation 'androidx.games:games-activity:4.0.0'
+    // GameActivity extends AppCompatActivity and uses androidx.core classes.
+    // The Kotlin BOM aligns kotlin-stdlib versions to avoid duplicate-class errors.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+}

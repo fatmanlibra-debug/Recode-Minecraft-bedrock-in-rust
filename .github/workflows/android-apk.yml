@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "*.zip"
+      - "src/**"
+      - "android/**"
+      - "Cargo.toml"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -16,28 +18,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Find and extract project ZIP
-        id: project
-        shell: bash
-        run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No project ZIP found in the repository root."
-            exit 1
-          fi
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
-          SETTINGS="$(find extracted -type f -path '*/android/settings.gradle' | head -n 1)"
-          if [ -z "$SETTINGS" ]; then
-            echo "Could not find android/settings.gradle inside the ZIP."
-            exit 1
-          fi
-          ANDROID_DIR="$(dirname "$SETTINGS")"
-          PROJECT_DIR="$(dirname "$ANDROID_DIR")"
-          test -f "$PROJECT_DIR/Cargo.toml"
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "android_dir=$ANDROID_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -58,99 +38,14 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Prepare Rust Android library entry point
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
-        run: |
-          if [ ! -f src/lib.rs ]; then
-            printf '%s\n' 'include!("main.rs");' > src/lib.rs
-          fi
-
-      - name: Apply Android Rust compatibility fixes
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          gameplay = Path("src/gameplay.rs")
-          source = gameplay.read_text()
-          if "iter_pressed()" in source:
-              source = source.replace("iter_pressed()", "iter_just_pressed()")
-              gameplay.write_text(source)
-          mods = Path("src/mods.rs")
-          source = mods.read_text()
-          # Repair files accidentally serialized with literal backslash-n separators.
-          if source.count("\\n") > 5:
-              source = source.replace("\\n", "\n")
-          # The final if-let expression in load_mod_scripts leaves a MutexGuard
-          # temporary alive too long; terminate that statement explicitly.
-          old = "        registry.blocks.append(&mut registered);\n    }\n}"
-          new = "        registry.blocks.append(&mut registered);\n    };\n}"
-          if old in source:
-              mods.write_text(source.replace(old, new))
-          PY
-
-      - name: Fix GameActivity dependencies
-        working-directory: ${{ steps.project.outputs.android_dir }}
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          path = Path("app/build.gradle")
-          source = path.read_text()
-
-          # Replace the obsolete Android Games SDK coordinate if present.
-          source = re.sub(
-              r"com\\.google\\.androidgamesdk:game-activity:[0-9.]+",
-              "androidx.games:games-activity:4.0.0",
-              source,
-          )
-
-          # Add the Java API dependencies inside the actual dependencies block.
-          match = re.search(r"dependencies\\s*\\{([\\s\\S]*?)\\n\\}", source)
-          if not match:
-              raise SystemExit("Could not find dependencies { ... } in app/build.gradle")
-
-          block = match.group(1)
-          required = [
-              'implementation "androidx.games:games-activity:4.0.0"',
-              'implementation "androidx.appcompat:appcompat:1.7.0"',
-              'implementation "androidx.core:core:1.13.1"',
-          ]
-          for dependency in required:
-              coordinate = dependency.split('"')[1]
-              if coordinate not in block:
-                  block += "\\n    " + dependency
-
-          source = source[:match.start(1)] + block + source[match.end(1):]
-          path.write_text(source)
-          print("Final Android dependencies:")
-          print("\\n".join(line for line in source.splitlines() if "implementation" in line))
-          PY
-
       - name: Build Rust Android library
-        working-directory: ${{ steps.project.outputs.project_dir }}
         run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
-
-      - name: Fix Android GameActivity Maven coordinate
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          gradle_file = Path("android/app/build.gradle")
-          source = gradle_file.read_text()
-          source = source.replace(
-              "com.google.androidgamesdk:game-activity",
-              "androidx.games:games-activity"
-          )
-          gradle_file.write_text(source)
-          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -158,12 +53,12 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Build debug APK
-        working-directory: ${{ steps.project.outputs.android_dir }}
+        working-directory: android
         run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: rust-voxel-sandbox-android-apk
-          path: ${{ steps.project.outputs.android_dir }}/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
