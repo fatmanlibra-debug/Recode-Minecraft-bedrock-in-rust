@@ -211,7 +211,7 @@ pub fn update_sky(
             m.base_color = Color::srgb(tint.x, tint.y, tint.z);
         }
         if let Some(m) = materials.get_mut(&atlas.water) {
-            m.base_color = Color::srgba(tint.x, tint.y, tint.z, 0.72);
+            m.base_color = Color::srgb(tint.x, tint.y, tint.z);
         }
         if let Some(m) = materials.get_mut(&cloud_mat.0) {
             let c = Vec3::new(0.92, 0.95, 1.0) * (0.22 + 0.78 * day);
