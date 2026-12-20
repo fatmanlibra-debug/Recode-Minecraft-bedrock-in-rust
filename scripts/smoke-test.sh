@@ -2,7 +2,7 @@
 # Installs the APK, launches it, and verifies the game remains the foreground activity.
 set -euo pipefail
 APK="$1"
-PKG=com.example.rustvoxelsandbox
+PKG=com.voxelwild.game
 
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
