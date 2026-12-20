@@ -82,6 +82,9 @@ jobs:
               gameplay.write_text(source)
           mods = Path("src/mods.rs")
           source = mods.read_text()
+          # Repair files accidentally serialized with literal backslash-n separators.
+          if source.count("\\n") > 5:
+              source = source.replace("\\n", "\n")
           # The final if-let expression in load_mod_scripts leaves a MutexGuard
           # temporary alive too long; terminate that statement explicitly.
           old = "        registry.blocks.append(&mut registered);\n    }\n}"
