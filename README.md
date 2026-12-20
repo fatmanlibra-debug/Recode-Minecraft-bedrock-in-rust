@@ -1,129 +1,100 @@
-# Rust Voxel Sandbox 0.4
+# Voxelwild
 
-An original, cross-platform Rust voxel sandbox project for Android, Windows, and Linux. This is an independent project and does not contain Minecraft/Bedrock source code or Mojang assets.
+**Explore. Build. Shape your world.**
 
-## Implemented in this source snapshot
+Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
-- Bevy 0.15 application and 3D rendering.
-- Procedurally generated **3D block voxel chunks** (16 × 32 × 16).
-- Surface blocks and subsurface dirt/stone layers.
-- Face culling: only voxel faces adjacent to air are emitted.
-- Procedural OpenSimplex terrain with a deterministic seed.
-- Free-fly desktop controls.
-- Basic mobile touch movement and camera drag controls.
-- Tap zones for placing and removing test blocks.
-- Place/remove test blocks on desktop using F/G.
-- Save/load placed block records using F5/F9 and an app data directory.
-- Rhai startup mod loader and block metadata registration.
-- Android GameActivity/Gradle wrapper and ARM64 APK build workflow.
+## Current build — 0.5.0
+
+This is an early playable prototype, not a feature-complete survival game. The current source includes:
+
+- Procedural 3D voxel terrain with plains, forest, and desert regions.
+- Chunk meshing with hidden-face removal and asynchronous chunk work.
+- Grass, dirt, stone, sand, logs, leaves, planks, bricks, water, snow, bedrock, coal, and iron blocks.
+- Basic first-person movement, flying, block placement and breaking.
+- Mobile touch movement/look and touch action zones.
+- A nine-slot block hotbar.
+- Local save/load of placed world edits.
+- Startup Rhai mod scripts and block metadata registration.
+- ARM64 Android packaging and automated emulator smoke tests.
+
+## Get Voxelwild
+
+- **Android APK:** [Download the latest release](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/latest)
+- **Website:** [Voxelwild home](https://fatmanlibra-debug.github.io/Recode-Minecraft-bedrock-in-rust/)
+- **Updates:** [Release notes](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases)
+
+Install note: Android may ask you to allow installs from your browser or file manager. Only install APKs published in this repository's Releases.
 
 ## Controls
 
-**Desktop**
-- WASD: fly relative to camera
-- Space / Left Shift: rise / descend
-- F: place a test block in front of the camera
-- G: remove the nearest placed test block in the camera direction
-- F5: save placed blocks
-- F9: reload placed blocks
+### Desktop
+- WASD: move
+- Space / Left Shift: rise / descend while flying
+- F: toggle flying
+- F: place a test block (see in-game controls as they evolve)
+- G: remove a nearby test block
+- F5 / F9: save / reload
 
-**Touchscreen**
-- Drag on the left side: move
-- Drag on the right side: look around
-- Tap bottom-right: place a test block
-- Tap top-right: remove a nearby test block
+### Touch
+- Drag left side: move
+- Drag right side: look
+- Bottom-right tap zone: place
+- Top-right tap zone: remove
 
-Touch zones are deliberately simple prototype controls, not a polished virtual joystick/HUD.
+Touch controls are still being refined.
 
-## Build desktop
+## Roadmap
 
-Install Rust stable, then run:
+The roadmap is ambitious, but every item below is **planned** until it appears in a release note.
 
-```bash
-cargo run
-```
+### World and terrain
+- [ ] Editable chunk palette and persistent block changes
+- [ ] Larger and more varied biomes
+- [ ] Mountains, rivers, lakes, beaches, and improved caves
+- [ ] Ore distribution, underground features, and structures
+- [ ] Better trees, plants, and environmental decoration
 
-Release build:
+### Survival and building
+- [ ] Proper inventory and item stacks
+- [ ] Crafting, tools, durability, and progression
+- [ ] Health, hunger, damage, and respawning
+- [ ] Reliable block targeting, placement, and breaking
+- [ ] Furnaces, storage, doors, and interactive blocks
 
-```bash
-cargo build --release
-```
+### Living world
+- [ ] Passive wildlife and hostile creatures
+- [ ] Creature navigation, behaviors, and drops
+- [ ] Day/night gameplay and weather
+- [ ] Ambient audio, sound effects, and music
 
-Linux may need Bevy/wgpu system dependencies (Vulkan drivers, udev, ALSA, and X11/Wayland development libraries).
+### Technology and community
+- [ ] Safer, documented mod API with manifests and permissions
+- [ ] Mod asset loading and custom block definitions
+- [ ] World import/export and backup tools
+- [ ] Multiplayer architecture and dedicated-server research
+- [ ] Windows and Linux packaging and release automation
 
-## Build Android APK
+### Quality
+- [ ] Galaxy A16 and broader real-device performance profiling
+- [ ] Graphics settings and battery-aware quality presets
+- [ ] Accessibility and reduced-motion settings
+- [ ] Save migration and crash recovery
+- [ ] Automated gameplay regression tests
 
-See [ANDROID_BUILD.md](ANDROID_BUILD.md).
+## Development and builds
 
-The project includes a GameActivity launcher, Gradle wrapper configuration, an ARM64 Rust native-library build script, and a GitHub Actions workflow that uploads a debug APK artifact.
+- Rust stable + Cargo
+- Bevy 0.15
+- Android: Java 17, Android SDK/NDK, Gradle, and cargo-ndk
 
-Local requirements:
-- Rust stable
-- Android Studio / SDK
-- Android NDK
-- Java 17
-- Gradle 8.9+
-- `cargo-ndk`
+See [ANDROID_BUILD.md](ANDROID_BUILD.md) for Android build instructions.
 
-Linux/macOS:
-```bash
-chmod +x scripts/build-android.sh
-./scripts/build-android.sh
-```
+## Project status and honesty
 
-Windows PowerShell:
-```powershell
-./scripts/build-android.ps1
-```
+The Android build and emulator smoke tests run in GitHub Actions. Emulator success is not a substitute for testing on physical phones. In particular, performance and compatibility on the Samsung Galaxy A16 5G still need real-device verification.
 
-Expected output:
-`android/app/build/outputs/apk/debug/app-debug.apk`
-
-**Important:** This package has not been compiled or run on a physical Android device in this environment. The APK build still must be executed with the Android SDK/NDK and a Rust toolchain. The GitHub Actions workflow can perform that build after the project is pushed to a GitHub repository.
-
-## Modding
-
-Add a `.rhai` file under `mods/`:
-
-```rhai
-log("Loaded my first mod");
-register_block("ruby_ore", 4.0);
-```
-
-Scripts are evaluated at startup. Current registered blocks are metadata only and are not yet connected to the chunk palette or in-world block placement. Only install trusted scripts: a production mod sandbox still needs permission prompts, execution quotas, manifests, asset APIs, and compatibility rules.
-
-## Known limitations — this is not yet a complete commercial game
-
-- No full player collision, gravity, jumping, or first-person mouse capture.
-- No real inventory, crafting, survival progression, mobs, fluids, redstone, lighting propagation, or audio.
-- Placed blocks are a separate prototype layer and do not yet edit the generated chunk voxel data.
-- Chunk streaming is currently a fixed initial area, not infinite streaming.
-- No multiplayer or dedicated server.
-- No polished touch HUD.
-- Android packaging and GPU compatibility have not been device-tested.
-- The Android workflow targets `arm64-v8a`; other ABIs need additional testing.
-
-## Structure
-
-```text
-src/
-  main.rs
-  gameplay.rs
-  persistence.rs
-  mods.rs
-  world/
-    mod.rs
-    terrain.rs
-android/
-  app/
-  build.gradle
-  settings.gradle
-scripts/
-  build-android.sh
-  build-android.ps1
-mods/
-  example.rhai
-```
+The current prototype does not yet include a complete survival loop, full inventory/crafting, mobs, multiplayer, or a production-ready mod sandbox. These are development goals, not advertised existing features.
 
 ## License
 
