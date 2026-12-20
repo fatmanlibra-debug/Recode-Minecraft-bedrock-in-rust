@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
+    tags:
+      - "v*"
     paths:
       - "src/**"
       - "android/**"
@@ -10,7 +12,7 @@ on:
       - ".github/workflows/android-apk.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -81,12 +83,16 @@ jobs:
         working-directory: android
         run: gradle assembleDebug
 
-      - name: Upload APK
+      - name: Name release APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk voxelwild-android.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rust-voxel-sandbox-android-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: voxelwild-android-apk
+          path: voxelwild-android.apk
           if-no-files-found: error
+          retention-days: 30
 
   smoke-test:
     name: Emulator smoke test (API ${{ matrix.api-level }})
@@ -96,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [33, 35] # supported stable emulator images
+        api-level: [33, 35]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -104,7 +110,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
-          name: rust-voxel-sandbox-android-apk
+          name: voxelwild-android-apk
           path: apk
 
       - name: Enable KVM
@@ -121,7 +127,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./scripts/smoke-test.sh apk/app-debug.apk
+          script: ./scripts/smoke-test.sh apk/voxelwild-android.apk
 
       - name: Upload smoke test output
         if: always()
@@ -132,3 +138,22 @@ jobs:
             smoke-screenshot.png
             smoke-logcat.txt
           if-no-files-found: ignore
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-android-apk
+          path: release
+
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release/voxelwild-android.apk
