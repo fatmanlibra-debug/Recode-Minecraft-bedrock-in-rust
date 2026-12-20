@@ -1,43 +1,45 @@
-# Android APK build
+# Android Build — Voxelwild
 
-This project contains an Android GameActivity/Gradle wrapper for the Bevy Rust application and a GitHub Actions workflow that can produce an ARM64 debug APK.
+Voxelwild builds as an Android GameActivity application with a Rust/Bevy native library.
 
-## Requirements for a local build
+## Automated build
 
-- Rust stable toolchain
-- Android Studio and Android SDK
-- Android NDK (install with SDK Manager)
+The **Build Android APK** GitHub Actions workflow:
+1. Builds the ARM64 and x86_64 Rust libraries.
+2. Packages the native dependencies.
+3. Builds the Android debug APK.
+4. Runs emulator launch smoke tests on Android API 33 and 35.
+5. Publishes the APK to GitHub Releases when a version tag such as `v0.5.0` is pushed, but only after both smoke tests pass.
+
+The build artifact is named `voxelwild-android.apk`. The release APK is currently a debug-signed APK intended for direct testing, not Play Store distribution.
+
+## Local requirements
+
+- Rust stable
+- Android SDK and NDK 27.2.12479018
 - Java 17
-- Gradle 8.9+
+- Gradle 8.10+
 - `cargo-ndk`
 
-Set `ANDROID_HOME` and `ANDROID_NDK_HOME`, then run:
-
 Linux/macOS:
+
 ```bash
 chmod +x scripts/build-android.sh
 ./scripts/build-android.sh
 ```
 
 Windows PowerShell:
+
 ```powershell
 ./scripts/build-android.ps1
 ```
 
-Expected APK:
-`android/app/build/outputs/apk/debug/app-debug.apk`
+Expected APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## GitHub Actions build
+## Device compatibility
 
-1. Create a GitHub repository.
-2. Upload/push the contents of this project.
-3. Open **Actions**.
-4. Choose **Build Android APK**.
-5. Click **Run workflow**.
-6. Download the artifact named `rust-voxel-sandbox-android-apk`.
+The automated emulator tests are useful startup checks, but do not guarantee behavior on every phone. The Samsung Galaxy A16 5G still needs physical-device validation for startup, graphics-driver compatibility, thermals, battery use, and sustained frame rate.
 
-The workflow targets `arm64-v8a`, suitable for most modern Android phones/tablets. The output is a debug APK for testing, not a Play Store release.
+## Website
 
-## Status and caveats
-
-The Android wrapper is prepared but has not been built or tested on a device in the current environment. A build needs Android SDK/NDK and Rust tooling. This source still represents an early voxel sandbox prototype, not a finished feature-complete Minecraft replacement. Touch controls are prototype drag/tap zones. The world has procedural 3D voxel terrain and face culling, but does not yet support editing the terrain chunk data with tools.
+The public website is deployed from the `docs/` directory using GitHub Pages. If Pages has not previously been enabled for this repository, set **Settings → Pages → Build and deployment → Source: GitHub Actions** once.
