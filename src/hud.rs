@@ -75,7 +75,6 @@ pub enum HudPart {
     StickBase,
     StickKnob,
     Label,
-    Hint,
     Debug,
     Water,
 }
@@ -195,12 +194,6 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         ));
     }
     text_node(&mut commands, HudPart::Label, 20.0, "");
-    text_node(
-        &mut commands,
-        HudPart::Hint,
-        16.0,
-        "Left: move  |  Right: look  |  Tap: place  |  Hold: break",
-    );
     text_node(&mut commands, HudPart::Debug, 14.0, "");
 }
 
@@ -347,9 +340,6 @@ pub fn update_hud(
                     Rect::new(w / 2.0 - 150.0, layout.slots[0].min.y - 30.0, w / 2.0 + 150.0, layout.slots[0].min.y - 4.0),
                 );
             }
-            HudPart::Hint => {
-                place(&mut node, Rect::new(w / 2.0 - 250.0, h * 0.12, w / 2.0 + 250.0, h * 0.12 + 24.0));
-            }
             HudPart::Debug => {
                 place(&mut node, Rect::new(36.0, 8.0, 536.0, 28.0));
             }
@@ -371,13 +361,6 @@ pub fn update_hud(
                     text.0 = name;
                 }
                 let a = (hotbar.label_timer / 0.6).clamp(0.0, 1.0);
-                let want = Color::srgba(1.0, 1.0, 1.0, a);
-                if color.0 != want {
-                    color.0 = want;
-                }
-            }
-            HudPart::Hint => {
-                let a = (12.0 - time.elapsed_secs()).clamp(0.0, 1.0);
                 let want = Color::srgba(1.0, 1.0, 1.0, a);
                 if color.0 != want {
                     color.0 = want;
