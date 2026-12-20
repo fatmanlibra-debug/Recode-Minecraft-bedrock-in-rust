@@ -1,0 +1,186 @@
+name: Build Tides 0.8 side-by-side APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/tides-side-by-side]
+    paths: [".github/workflows/tides-isolated.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the same Tides source
+        uses: actions/checkout@v4
+
+      - name: Isolate the Tides package and save directory
+        run: |
+          sed -i 's/com.voxelwild.game/com.voxelwild.tides08/g' android/app/build.gradle src/launch.rs
+          sed -i 's/>Voxelwild</>Voxelwild Tides</g' android/app/src/main/res/values/strings.xml
+          sed -i 's/0.8.0/0.8.0-isolated/g' android/app/build.gradle
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Package libc++_shared.so
+        run: |
+          SYSROOT="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SYSROOT/x86_64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86_64/
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Name release APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk voxelwild-tides-0.8-isolated.apk
+          test "$(stat -c%s voxelwild-tides-0.8-isolated.apk)" -lt 2000000000
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voxelwild-tides-isolated-apk
+          path: voxelwild-tides-0.8-isolated.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-test:
+    name: Emulator smoke test (API ${{ matrix.api-level }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 31
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 35]
+    steps:
+      - name: Check out the same Tides source
+        uses: actions/checkout@v4
+
+      - name: Select side-by-side package in smoke test
+        run: sed -i 's/com.voxelwild.game/com.voxelwild.tides08/g' scripts/smoke-test.sh
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-tides-isolated-apk
+          path: apk
+
+      - name: Fetch the published Frontier APK for coexistence testing
+        run: curl --fail --location --retry 3 https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-build-61/voxelwild-android.apk -o frontier.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb install frontier.apk
+            adb shell "run-as com.voxelwild.game sh -c 'mkdir -p files && echo preserved > files/coexistence-check.txt'"
+            ./scripts/smoke-test.sh apk/voxelwild-tides-0.8-isolated.apk
+            adb shell pm path com.voxelwild.game
+            adb shell run-as com.voxelwild.game cat files/coexistence-check.txt | tr -d '\r' | grep -qx preserved
+            echo "COEXISTENCE PASSED: Frontier and isolated Tides remain installed; Frontier private data unchanged"
+
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output-api-${{ matrix.api-level }}
+          path: |
+            smoke-screenshot.png
+            smoke-logcat.txt
+            launcher-screenshot.png
+            locker-screenshot.png
+            launch-profile.txt
+            stationary-*.png
+            reef-*.png
+            reef-profile.txt
+            reef-logcat.txt
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish GitHub Release
+    if: github.ref == 'refs/heads/release/tides-side-by-side' || github.event_name == 'workflow_dispatch'
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: voxelwild-tides-isolated-apk
+          path: release
+
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild Tides 0.8.0 (side-by-side edition)
+          tag_name: voxelwild-tides-isolated-0.8
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          generate_release_notes: false
+          body: "Tides 0.8.0 with an independent package ID and save directory. Install beside Frontier 0.7 without uninstalling it; use launcher export and restore to copy worlds. Android 13 and 15 emulator gates include coexistence with the published Frontier APK."
+          files: release/voxelwild-tides-0.8-isolated.apk
+
