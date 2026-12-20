@@ -102,9 +102,10 @@ jobs:
           # matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
           sed -i "s#com.google.androidgamesdk:game-activity:[0-9.]*#androidx.games:games-activity:4.0.0#" app/build.gradle
           # GameActivity extends AppCompatActivity and uses androidx.core classes;
-          # both must be on the compile classpath.
+          # both must be on the compile classpath. The Kotlin BOM aligns kotlin-stdlib
+          # versions to avoid duplicate-class errors.
           grep -q "androidx.appcompat:appcompat" app/build.gradle || \
-            sed -i "s#^\(\s*\)implementation 'androidx.games:games-activity:4.0.0'#&\n\1implementation 'androidx.appcompat:appcompat:1.7.0'\n\1implementation 'androidx.core:core:1.13.1'#" app/build.gradle
+            sed -i "s#^\(\s*\)implementation 'androidx.games:games-activity:4.0.0'#&\n\1implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')\n\1implementation 'androidx.appcompat:appcompat:1.7.0'\n\1implementation 'androidx.core:core:1.13.1'#" app/build.gradle
           grep -n "games" app/build.gradle app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
 
       - name: Build Rust Android library
