@@ -93,20 +93,45 @@ jobs:
               mods.write_text(source.replace(old, new))
           PY
 
-      - name: Fix GameActivity dependency and import
+      - name: Fix GameActivity dependencies
         working-directory: ${{ steps.project.outputs.android_dir }}
         shell: bash
         run: |
-          # com.google.androidgamesdk:game-activity does not exist on Maven;
-          # GameActivity ships as androidx.games:games-activity. Version 4.0.0
-          # matches the native glue bundled with Bevy 0.15 (android-activity 0.6).
-          sed -i "s#com.google.androidgamesdk:game-activity:[0-9.]*#androidx.games:games-activity:4.0.0#" app/build.gradle
-          # GameActivity extends AppCompatActivity and uses androidx.core classes;
-          # both must be on the compile classpath. The Kotlin BOM aligns kotlin-stdlib
-          # versions to avoid duplicate-class errors.
-          grep -q "androidx.appcompat:appcompat" app/build.gradle || \
-            sed -i "s#^\(\s*\)implementation 'androidx.games:games-activity:4.0.0'#&\n\1implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')\n\1implementation 'androidx.appcompat:appcompat:1.7.0'\n\1implementation 'androidx.core:core:1.13.1'#" app/build.gradle
-          grep -n "games" app/build.gradle app/src/main/java/com/example/rustvoxelsandbox/MainActivity.java
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("app/build.gradle")
+          source = path.read_text()
+
+          # Replace the obsolete Android Games SDK coordinate if present.
+          source = re.sub(
+              r"com\\.google\\.androidgamesdk:game-activity:[0-9.]+",
+              "androidx.games:games-activity:4.0.0",
+              source,
+          )
+
+          # Add the Java API dependencies inside the actual dependencies block.
+          match = re.search(r"dependencies\\s*\\{([\\s\\S]*?)\\n\\}", source)
+          if not match:
+              raise SystemExit("Could not find dependencies { ... } in app/build.gradle")
+
+          block = match.group(1)
+          required = [
+              'implementation "androidx.games:games-activity:4.0.0"',
+              'implementation "androidx.appcompat:appcompat:1.7.0"',
+              'implementation "androidx.core:core:1.13.1"',
+          ]
+          for dependency in required:
+              coordinate = dependency.split('"')[1]
+              if coordinate not in block:
+                  block += "\\n    " + dependency
+
+          source = source[:match.start(1)] + block + source[match.end(1):]
+          path.write_text(source)
+          print("Final Android dependencies:")
+          print("\\n".join(line for line in source.splitlines() if "implementation" in line))
+          PY
 
       - name: Build Rust Android library
         working-directory: ${{ steps.project.outputs.project_dir }}
