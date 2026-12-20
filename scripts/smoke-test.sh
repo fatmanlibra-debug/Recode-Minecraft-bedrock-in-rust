@@ -6,6 +6,9 @@ PKG=com.voxelwild.game
 
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
+# Test emulator only: suppress Android’s one-time fullscreen onboarding overlay.
+# It otherwise intercepts gameplay input even though MainActivity is foreground.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 # Find native launch button by accessibility bounds, scrolling when needed.
 play_found=0
