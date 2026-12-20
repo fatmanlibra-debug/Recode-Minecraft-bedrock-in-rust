@@ -17,6 +17,7 @@ pub struct Layout {
     pub jump: Rect,
     pub fly: Rect,
     pub down: Rect,
+    pub sprint: Rect,
     pub stick_radius: f32,
     pub slot: f32,
 }
@@ -44,6 +45,7 @@ impl Layout {
             jump,
             fly,
             down,
+            sprint: down,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
             slot,
         }
@@ -56,6 +58,7 @@ pub enum HudPart {
     Jump,
     Fly,
     Down,
+    Sprint,
     CrossH,
     CrossV,
     StickBase,
@@ -150,6 +153,7 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     button(&mut commands, HudPart::Jump, "JUMP");
     button(&mut commands, HudPart::Fly, "FLY");
     button(&mut commands, HudPart::Down, "DOWN");
+    button(&mut commands, HudPart::Sprint, "SPRINT");
     for part in [HudPart::CrossH, HudPart::CrossV] {
         commands.spawn((
             Node {
@@ -271,9 +275,15 @@ pub fn update_hud(
                 place(&mut node, layout.down);
                 if let Some(mut v) = vis {
                     let want = if flying { Visibility::Inherited } else { Visibility::Hidden };
-                    if *v != want {
-                        *v = want;
-                    }
+                    if *v != want { *v = want; }
+                }
+            }
+            HudPart::Sprint => {
+                place(&mut node, layout.sprint);
+                set_bg(bg, Color::srgba(0.12, 0.12, 0.12, 0.48));
+                if let Some(mut v) = vis {
+                    let want = if flying { Visibility::Hidden } else { Visibility::Inherited };
+                    if *v != want { *v = want; }
                 }
             }
             HudPart::CrossH => place(
