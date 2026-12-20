@@ -22,7 +22,13 @@ pub const T_WATER: usize = 12;
 pub const T_SNOW: usize = 13;
 pub const T_COAL: usize = 14;
 pub const T_IRON: usize = 15;
-pub const TILE_COUNT: usize = 16;
+pub const T_GRAVEL: usize = 16;
+pub const T_CLAY: usize = 17;
+pub const T_SANDSTONE: usize = 18;
+pub const T_SLATE: usize = 19;
+pub const T_COPPER: usize = 20;
+pub const T_MOSS: usize = 21;
+pub const TILE_COUNT: usize = 22;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -55,6 +61,12 @@ pub enum Block {
     Snow = 12,
     Coal = 13,
     Iron = 14,
+    Gravel = 15,
+    Clay = 16,
+    Sandstone = 17,
+    Slate = 18,
+    Copper = 19,
+    Moss = 20,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,7 +76,7 @@ pub enum Face {
     Side,
 }
 
-pub const HOTBAR: [Block; 9] = [
+pub const HOTBAR: [Block; 18] = [
     Block::Grass,
     Block::Dirt,
     Block::Stone,
@@ -74,6 +86,15 @@ pub const HOTBAR: [Block; 9] = [
     Block::Leaves,
     Block::Sand,
     Block::Bricks,
+    Block::Snow,
+    Block::Coal,
+    Block::Iron,
+    Block::Gravel,
+    Block::Clay,
+    Block::Sandstone,
+    Block::Slate,
+    Block::Copper,
+    Block::Moss,
 ];
 
 impl Block {
@@ -93,6 +114,12 @@ impl Block {
             12 => Block::Snow,
             13 => Block::Coal,
             14 => Block::Iron,
+            15 => Block::Gravel,
+            16 => Block::Clay,
+            17 => Block::Sandstone,
+            18 => Block::Slate,
+            19 => Block::Copper,
+            20 => Block::Moss,
             _ => Block::Air,
         }
     }
@@ -129,6 +156,12 @@ impl Block {
             Block::Snow => T_SNOW,
             Block::Coal => T_COAL,
             Block::Iron => T_IRON,
+            Block::Gravel => T_GRAVEL,
+            Block::Clay => T_CLAY,
+            Block::Sandstone => T_SANDSTONE,
+            Block::Slate => T_SLATE,
+            Block::Copper => T_COPPER,
+            Block::Moss => T_MOSS,
             Block::Air => T_STONE,
         }
     }
@@ -150,6 +183,12 @@ impl Block {
             Block::Snow => "Snow",
             Block::Coal => "Coal Ore",
             Block::Iron => "Iron Ore",
+            Block::Gravel => "Gravel",
+            Block::Clay => "Clay",
+            Block::Sandstone => "Sandstone",
+            Block::Slate => "Slate",
+            Block::Copper => "Copper Ore",
+            Block::Moss => "Moss",
         }
     }
 
@@ -268,6 +307,12 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
                 c([0.50, 0.50, 0.52], 0.85 + n * 0.3)
             }
         }
+        T_GRAVEL => c([0.48,0.46,0.45],0.63+n*0.7),
+        T_CLAY => c([0.60,0.67,0.72],0.89+n*0.22),
+        T_SANDSTONE => c([0.73,0.62,0.42],if y%5==0 {0.73} else {0.91+n*0.16}),
+        T_SLATE => c([0.24,0.29,0.34],if y%4==0 {0.74} else {0.85+n*0.27}),
+        T_COPPER => if hash2(x/3,y/3,177)>0.65 {c([0.78,0.37,0.23],0.8+n*0.35)} else {c([0.50,0.50,0.52],0.85+n*0.3)},
+        T_MOSS => c([0.26,0.46,0.22],0.7+n*0.5),
         T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
         T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
         _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
@@ -277,6 +322,7 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
 #[derive(Resource)]
 pub struct Atlas {
     pub image: Handle<Image>,
+    pub ui_image: Handle<Image>,
     pub layout: Handle<TextureAtlasLayout>,
     pub solid: Handle<StandardMaterial>,
     pub water: Handle<StandardMaterial>,
@@ -302,6 +348,17 @@ pub fn setup_atlas(
             }
         }
     }
+    // UI uses its own single-mip image, never the world texture's mip chain.
+    let mut ui_texture = Image::default();
+    ui_texture.data = level0.clone();
+    ui_texture.texture_descriptor.size = Extent3d { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+    ui_texture.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+    ui_texture.texture_descriptor.mip_level_count = 1;
+    ui_texture.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        mag_filter: ImageFilterMode::Nearest, min_filter: ImageFilterMode::Nearest,
+        mipmap_filter: ImageFilterMode::Nearest, ..default()
+    });
+    let ui_image = images.add(ui_texture);
     // Box-filtered mip chain, stored level after level.
     let mut data = level0.clone();
     let (mut w, mut h) = (width, height);
@@ -374,6 +431,7 @@ pub fn setup_atlas(
     });
     commands.insert_resource(Atlas {
         image,
+        ui_image,
         layout,
         solid,
         water,

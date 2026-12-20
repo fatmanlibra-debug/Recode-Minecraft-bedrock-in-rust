@@ -1,7 +1,8 @@
 //! Saving and loading the world (player edits, position, time of day).
 
 use std::fs;
-use std::path::PathBuf;
+use crate::launch::LaunchConfig;
+use crate::survival::Vitals;
 
 use bevy::prelude::*;
 use bevy::window::AppLifecycle;
@@ -12,7 +13,6 @@ use crate::player::{Hotbar, InitialState, Player, SpawnPoint};
 use crate::sky::TimeOfDay;
 use crate::world::VoxelWorld;
 
-const WORLD_SEED: u32 = 20260;
 
 #[derive(Serialize, Deserialize)]
 struct SaveData {
@@ -24,33 +24,31 @@ struct SaveData {
     time: f32,
     flying: bool,
     edits: Vec<([i32; 3], u8)>,
+    #[serde(default)] page: usize,
+    #[serde(default)] inventory: [u16; 21],
+    #[serde(default = "full_health")] health: f32,
 }
 
-fn save_path() -> PathBuf {
-    #[cfg(target_os = "android")]
-    let dir = PathBuf::from("/data/data/com.example.rustvoxelsandbox/files");
-    #[cfg(not(target_os = "android"))]
-    let dir = directories::ProjectDirs::from("com", "RustVoxel", "Sandbox")
-        .map(|p| p.data_local_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    dir.join("world.ron")
-}
+fn full_health() -> f32 { 20.0 }
 
-fn load() -> Option<SaveData> {
-    let text = fs::read_to_string(save_path()).ok()?;
+fn load(config: &LaunchConfig) -> Option<SaveData> {
+    let text = fs::read_to_string(config.world_path()).ok()?;
     match ron::from_str::<SaveData>(&text) {
         Ok(d) => Some(d),
         Err(e) => {
-            warn!("Ignoring unreadable save: {e}");
+            warn!("Unreadable save: {e}");
+            let path=config.world_path();
+            let backup=path.with_extension("unreadable.ron");
+            if !backup.exists() { if let Err(err)=fs::copy(&path,&backup){error!("Could not preserve unreadable save: {err}");} }
             None
         }
     }
 }
 
 /// Runs before everything else: builds the world resource and the initial player state.
-pub fn init_world(mut commands: Commands) {
-    let save = load();
-    let seed = save.as_ref().map(|s| s.seed).unwrap_or(WORLD_SEED);
+pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
+    let save = load(&config);
+    let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     let mut world = VoxelWorld::new(seed);
     let spawn = world.find_spawn();
     let init = if let Some(s) = save {
@@ -58,12 +56,13 @@ pub fn init_world(mut commands: Commands) {
             world.add_edit(IVec3::new(p[0], p[1], p[2]), Block::from_u8(*b));
         }
         InitialState {
-            pos: Vec3::from(s.pos),
-            yaw: s.yaw,
-            pitch: s.pitch,
+            pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
+            yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
+            pitch: if s.pitch.is_finite() { s.pitch.clamp(-1.54,1.54) } else { 0.0 },
             slot: s.slot,
-            time: s.time,
-            flying: s.flying,
+            time: if s.time.is_finite() { s.time.rem_euclid(1.0) } else {0.2},
+            flying: s.flying && !config.survival,
+            page: s.page.min(1), inventory: s.inventory.map(|n| n.min(999)), health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
         }
     } else {
         InitialState {
@@ -73,6 +72,7 @@ pub fn init_world(mut commands: Commands) {
             slot: 0,
             time: 0.2,
             flying: false,
+            page: 0, inventory: [0;21], health: 20.0,
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -93,6 +93,8 @@ fn write_save(
     player: &Query<(&Transform, &Player)>,
     hotbar: &Hotbar,
     tod: &TimeOfDay,
+    config: &LaunchConfig,
+    vitals: &Vitals,
 ) {
     let Ok((tf, p)) = player.get_single() else { return; };
     let feet = tf.translation - Vec3::Y * 1.62;
@@ -105,8 +107,11 @@ fn write_save(
         time: tod.0,
         flying: p.flying,
         edits: world.all_edits(),
+        page: hotbar.page,
+        inventory: hotbar.inventory,
+        health: vitals.health,
     };
-    let path = save_path();
+    let path = config.world_path();
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -131,6 +136,8 @@ pub fn autosave(
     player: Query<(&Transform, &Player)>,
     hotbar: Res<Hotbar>,
     tod: Res<TimeOfDay>,
+    config: Res<LaunchConfig>,
+    vitals: Res<Vitals>,
     mut timer: Local<f32>,
 ) {
     *timer += time.delta_secs();
@@ -142,6 +149,6 @@ pub fn autosave(
     }
     if now || *timer > 20.0 {
         *timer = 0.0;
-        write_save(&world, &player, &hotbar, &tod);
+        write_save(&world, &player, &hotbar, &tod, &config, &vitals);
     }
 }

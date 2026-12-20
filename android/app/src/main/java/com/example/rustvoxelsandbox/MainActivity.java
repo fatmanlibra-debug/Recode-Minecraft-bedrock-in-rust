@@ -27,6 +27,11 @@ public class MainActivity extends GameActivity {
         }
     }
 
+    @Override protected void onDestroy() {
+        boolean closing = isFinishing() && !isChangingConfigurations();
+        super.onDestroy();
+        if (closing) android.os.Process.killProcess(android.os.Process.myPid());
+    }
     private void hideSystemUi() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat controller =

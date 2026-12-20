@@ -4,9 +4,11 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
-## Current build — 0.5.0
+## Current source — 0.6.0 (release pending CI)
 
-This is an early playable prototype, not a feature-complete survival game. The current source includes:
+This development update adds an Android launcher, local world slots, Creative and early Survival gameplay, and scoped behavior-pack recipe imports. See [launcher and compatibility details](LAUNCHER.md). The last verified public APK remains available on Releases.
+
+Existing foundation:
 
 - Procedural 3D voxel terrain with plains, forest, and desert regions.
 - Chunk meshing with hidden-face removal and asynchronous chunk work.
@@ -21,7 +23,7 @@ This is an early playable prototype, not a feature-complete survival game. The c
 ## Get Voxelwild
 
 - **Android APK:** [Download the latest release](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/latest)
-- **Website:** [Voxelwild home](https://fatmanlibra-debug.github.io/Recode-Minecraft-bedrock-in-rust/)
+- **Website:** [Voxelwild home](https://voxelwild.evenhoneydew4.chatgpt.site)
 - **Updates:** [Release notes](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases)
 
 Install note: Android may ask you to allow installs from your browser or file manager. Only install APKs published in this repository's Releases.
@@ -32,15 +34,15 @@ Install note: Android may ask you to allow installs from your browser or file ma
 - WASD: move
 - Space / Left Shift: rise / descend while flying
 - F: toggle flying
-- F: place a test block (see in-game controls as they evolve)
-- G: remove a nearby test block
-- F5 / F9: save / reload
+- E / middle click: place; left click: break or attack; right drag: look
+- Q: switch block page; C: craft in Survival
+- F5: save
 
 ### Touch
 - Drag left side: move
 - Drag right side: look
-- Bottom-right tap zone: place
-- Top-right tap zone: remove
+- Tap the look zone: place; hold: break or attack
+- BLOCKS: switch page; CRAFT: craft in Survival
 
 Touch controls are still being refined.
 
@@ -94,7 +96,7 @@ See [ANDROID_BUILD.md](ANDROID_BUILD.md) for Android build instructions.
 
 The Android build and emulator smoke tests run in GitHub Actions. Emulator success is not a substitute for testing on physical phones. In particular, performance and compatibility on the Samsung Galaxy A16 5G still need real-device verification.
 
-The current prototype does not yet include a complete survival loop, full inventory/crafting, mobs, multiplayer, or a production-ready mod sandbox. These are development goals, not advertised existing features.
+The current prototype includes an early survival loop and simple hostile creatures, but not a complete survival loop, full inventory/crafting, multiplayer, or a production-ready mod sandbox. These are development goals, not advertised existing features.
 
 ## License
 

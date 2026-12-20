@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — Launcher / Survival development update (CI pending)
+
+- Native Android launcher, six separate world saves, seed/mode/graphics profiles and release history.
+- Scoped Bedrock shapeless block-recipe imports and per-world enablement.
+- Eighteen placeable blocks, two hotbar pages, material counts, crafting, early hostile nighttime creatures and respawn.
+- Correct Android save directory, stable UI atlas, nonoverlapping controls, eased underwater transitions and capped chunk remeshing.
+- Emulator smoke test now exercises launcher entry; APK size gate added.
+
+
 ## Voxelwild 0.5.0 — Brand and release foundation
 
 - Introduced the Voxelwild game identity and Android display name.

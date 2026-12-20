@@ -35,22 +35,33 @@ pub struct PlayerInput {
     pub toggle_fly: bool,
     pub place: bool,
     pub break_: bool,
+    pub craft: bool,
+    pub next_page: bool,
 }
 
 #[derive(Resource, Default)]
 pub struct Hotbar {
     pub selected: usize,
     pub label_timer: f32,
+    pub page: usize,
+    pub survival: bool,
+    pub inventory: [u16; 21],
+    pub recipes: Vec<crate::launch::Recipe>,
 }
 
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
-        self.selected = i.min(HOTBAR.len() - 1);
+        self.selected = i.min(8);
         self.label_timer = 1.6;
     }
     pub fn block(&self) -> Block {
-        HOTBAR[self.selected]
+        HOTBAR[self.page * 9 + self.selected]
     }
+    pub fn cycle_page(&mut self) { self.page = (self.page + 1) % 2; self.label_timer = 1.6; }
+    pub fn count(&self, block: Block) -> u16 { self.inventory[block as usize] }
+    pub fn add(&mut self, block: Block, amount: u16) { let n = &mut self.inventory[block as usize]; *n = n.saturating_add(amount).min(999); }
+    pub fn craft(&mut self) { if !self.survival { return; } let id = self.block() as u8; if let Some(recipe) = self.recipes.iter().copied().find(|r| r.input == id && self.inventory[id as usize] >= r.cost && self.inventory[r.output as usize] <= 999-r.amount) { self.inventory[id as usize] -= recipe.cost; self.add(Block::from_u8(recipe.output), recipe.amount); self.label_timer=1.6; } }
+    pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let n=&mut self.inventory[block as usize]; if *n == 0 { return false; } *n -= 1; true }
 }
 
 #[derive(Resource, Default)]
@@ -70,6 +81,9 @@ pub struct InitialState {
     pub slot: usize,
     pub time: f32,
     pub flying: bool,
+    pub page: usize,
+    pub inventory: [u16; 21],
+    pub health: f32,
 }
 
 #[derive(Component)]
@@ -106,7 +120,9 @@ pub fn spawn_player(
     atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
 ) {
-    hotbar.selected = init.slot.min(HOTBAR.len() - 1);
+    hotbar.selected = init.slot.min(8);
+    hotbar.page = init.page.min(1);
+    hotbar.inventory = init.inventory;
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
     let hand_mesh = meshes.add(block_cube_mesh(hotbar.block()));
@@ -160,12 +176,14 @@ pub fn animate_hand(
     mut shown: Local<usize>,
 ) {
     let Ok((mut tf, mut mesh)) = hand.get_single_mut() else { return; };
-    if *shown != hotbar.selected + 1 {
-        *shown = hotbar.selected + 1;
+    if *shown != hotbar.page * 9 + hotbar.selected + 1 {
+        *shown = hotbar.page * 9 + hotbar.selected + 1;
         mesh.0 = meshes.add(block_cube_mesh(hotbar.block()));
     }
-    tf.translation = Vec3::new(0.42, -0.38, -0.75);
-    tf.rotation = Quat::from_euler(EulerRot::YXZ, -0.55, 0.25, 0.0);
+    let position=Vec3::new(0.42,-0.38,-0.75);
+    let rotation=Quat::from_euler(EulerRot::YXZ,-0.55,0.25,0.0);
+    if tf.translation!=position {tf.translation=position;}
+    if tf.rotation!=rotation {tf.rotation=rotation;}
 }
 
 pub fn reset_input(mut input: ResMut<PlayerInput>) {
@@ -217,6 +235,8 @@ pub fn desktop_input(
         input.descend = true;
     }
     input.sprint = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if keys.just_pressed(KeyCode::KeyQ) { input.next_page = true; }
+    if keys.just_pressed(KeyCode::KeyC) { input.craft = true; }
     if keys.just_pressed(KeyCode::KeyF) {
         input.toggle_fly = true;
     }
@@ -249,7 +269,7 @@ pub fn desktop_input(
     }
     for ev in wheel.read() {
         let dir = if ev.y > 0.0 { -1 } else { 1 };
-        let n = HOTBAR.len() as i32;
+        let n = 9;
         let next = (hotbar.selected as i32 + dir).rem_euclid(n);
         hotbar.select(next as usize);
     }
@@ -279,6 +299,7 @@ pub fn player_physics(
     input: Res<PlayerInput>,
     world: Res<VoxelWorld>,
     spawn: Res<SpawnPoint>,
+    hotbar: Res<Hotbar>,
     mut q: Query<(&mut Transform, &mut Player)>,
 ) {
     let Ok((mut tf, mut p)) = q.get_single_mut() else { return; };
@@ -288,7 +309,7 @@ pub fn player_physics(
     p.pitch = (p.pitch - input.look.y * LOOK_SENS).clamp(-1.54, 1.54);
     tf.rotation = Quat::from_euler(EulerRot::YXZ, p.yaw, p.pitch, 0.0);
 
-    if input.toggle_fly {
+    if input.toggle_fly && !hotbar.survival {
         p.flying = !p.flying;
         p.vel = Vec3::ZERO;
     }
@@ -398,7 +419,7 @@ pub fn block_interaction(
     mut commands: Commands,
     time: Res<Time>,
     input: Res<PlayerInput>,
-    hotbar: Res<Hotbar>,
+    mut hotbar: ResMut<Hotbar>,
     selection: Res<Selection>,
     mut world: ResMut<VoxelWorld>,
     mut dirty: ResMut<DirtyChunks>,
@@ -408,6 +429,8 @@ pub fn block_interaction(
     q: Query<&Transform, With<Player>>,
 ) {
     let Ok(tf) = q.get_single() else { return; };
+    if input.next_page { hotbar.cycle_page(); }
+    if input.craft { hotbar.craft(); }
     if input.break_ || input.place {
         swing.0 = 1.0;
     }
@@ -415,6 +438,7 @@ pub fn block_interaction(
     if input.break_ {
         let b = world.get(hit);
         if b.is_breakable() {
+            if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,1); }
             dirty.0.extend(world.set_block(hit, Block::Air));
             // Keep block breaking visually calm: no burst particles.
         }
@@ -425,9 +449,11 @@ pub fn block_interaction(
         if (cur == Block::Air || cur == Block::Water)
             && target.y >= 0
             && target.y < HEIGHT
+            && world.chunks.contains_key(&crate::world::chunk_of(target))
             && !overlaps_player(feet, target)
         {
-            dirty.0.extend(world.set_block(target, hotbar.block()));
+            let block = hotbar.block();
+            if hotbar.consume(block) { dirty.0.extend(world.set_block(target, block)); }
         }
     }
 }

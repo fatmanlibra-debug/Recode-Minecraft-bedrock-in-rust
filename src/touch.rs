@@ -51,9 +51,11 @@ pub fn touch_input(
     for t in touches.iter_just_pressed() {
         let p = t.position();
         let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
-        let role = if layout.jump.contains(p) {
+        let role = if layout.page.contains(p) { input.next_page = true; Role::Ignore
+        } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
+        } else if layout.jump.contains(p) {
             Role::Jump
-        } else if layout.fly.contains(p) {
+        } else if !hotbar.survival && layout.fly.contains(p) {
             input.toggle_fly = true;
             Role::Ignore
         } else if flying && layout.down.contains(p) {

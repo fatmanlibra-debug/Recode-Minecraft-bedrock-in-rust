@@ -143,6 +143,14 @@ pub fn generate_chunk(
                     } else {
                         Block::Dirt
                     }
+                } else if sandy && y >= h - 7 {
+                    Block::Sandstone
+                } else if y < 25 && hash2(wx ^ (y << 9), wz + 17, 903) < 0.008 {
+                    Block::Copper
+                } else if y < 12 && hash2(wx, wz, 904) < 0.32 {
+                    Block::Slate
+                } else if y < SEA && hash2(wx, wz, 905) < 0.06 && y >= h-7 {
+                    Block::Clay
                 } else if hash2(wx ^ (y << 9), wz, 901) < 0.010 {
                     Block::Coal
                 } else if y < 30 && hash2(wx ^ (y << 9), wz + 5, 902) < 0.005 {
@@ -290,6 +298,10 @@ impl VoxelWorld {
         if lz >= CS - 2 {
             dirty.push(c + IVec2::new(0, 1));
         }
+        // Ambient occlusion samples diagonal neighbours at chunk corners.
+        let dx=if lx<=1 {-1} else if lx>=CS-2 {1} else {0};
+        let dz=if lz<=1 {-1} else if lz>=CS-2 {1} else {0};
+        if dx!=0 && dz!=0 {dirty.push(c+IVec2::new(dx,dz));}
         dirty
     }
 
@@ -479,7 +491,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                                 + cu * u[a]
                                 + cv * v[a]) as f32;
                         }
-                        if is_water && p[1] > y as f32 + 0.5 {
+                        if is_water && pad.get(x, y+1, z) != Block::Water && p[1] > y as f32 + 0.5 {
                             p[1] -= 0.125;
                         }
                         if !is_water {
@@ -665,6 +677,9 @@ pub fn stream_chunks(
         let done = st.gen.get_mut(&c).and_then(|t| block_on(future::poll_once(t)));
         if let Some(data) = done {
             st.gen.remove(&c);
+            // Reapply the latest edit map in case a generation snapshot predated a block edit.
+            let mut data=data;
+            if let Some(edits)=world.edits.get(&c) { for (p,b) in edits { if (0..HEIGHT).contains(&p.y) { data[idx(p.x.rem_euclid(CS),p.y,p.z.rem_euclid(CS))]=*b; } } }
             world.chunks.insert(c, data);
         }
     }
@@ -693,10 +708,18 @@ pub fn stream_chunks(
     }
 
     // 3. Edited chunks get a fresh mesh; the old one stays visible until it is ready.
-    let dirty_list: Vec<IVec2> = dirty.0.drain().collect();
+    // A dirty chunk keeps its existing mesh visible. Never replace an in-flight job
+    // or drop an edit just because the neighbours or job budget are not ready.
+    let mut dirty_list: Vec<IVec2> = dirty.0.iter().copied().collect();
+    dirty_list.sort_by_key(|c| (*c-pc).length_squared());
     for c in dirty_list {
-        if loaded.0.contains_key(&c) && neighbours_ready(&world, c) {
-            request_mesh(&world, &mut st, c);
+        if !loaded.0.contains_key(&c) && !st.mesh.contains_key(&c) {
+            dirty.0.remove(&c); continue;
+        }
+        if st.mesh.len() >= MAX_MESH_INFLIGHT {break;}
+        if !st.mesh.contains_key(&c) && neighbours_ready(&world,c) {
+            request_mesh(&world,&mut st,c);
+            dirty.0.remove(&c);
         }
     }
 
@@ -733,6 +756,9 @@ pub fn stream_chunks(
         let done = st.mesh.get_mut(&c).and_then(|t| block_on(future::poll_once(t)));
         let Some(result) = done else { continue; };
         st.mesh.remove(&c);
+        // An edit happened after the snapshot was taken. Keep the old visible mesh;
+        // stage 3 will queue a fresh snapshot on the next update.
+        if dirty.0.contains(&c) {continue;}
         applied += 1;
         if (c - pc).length_squared() > (r + 2) * (r + 2) {
             continue;

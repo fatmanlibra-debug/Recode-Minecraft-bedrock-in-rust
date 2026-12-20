@@ -12,10 +12,13 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboard|keyboardHidden|screenSize|screenLayout|uiMode"
-            android:exported="true"
+            android:exported="false"
             android:screenOrientation="landscape"
-            android:launchMode="singleTask">
+            android:process=":game"
+            android:launchMode="standard">
             <meta-data android:name="android.app.lib_name" android:value="bedrock_rust_engine" />
+        </activity>
+        <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

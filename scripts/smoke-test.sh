@@ -7,6 +7,33 @@ PKG=com.voxelwild.game
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+# Find native launch button by accessibility bounds, scrolling when needed.
+play_found=0
+for attempt in 1 2 3 4 5; do
+  sleep 2
+  adb shell uiautomator dump /sdcard/launcher.xml >/dev/null
+  adb pull /sdcard/launcher.xml launcher.xml >/dev/null
+  COORDS=$(python3 - <<'PY'
+import re, xml.etree.ElementTree as ET
+for n in ET.parse("launcher.xml").iter("node"):
+    if n.get("text","") == "PLAY WORLD":
+        a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(a)==4 and a[2]>a[0] and a[3]>a[1]:
+            print((a[0]+a[2])//2,(a[1]+a[3])//2)
+            break
+PY
+  )
+  if [ -n "$COORDS" ]; then
+    adb shell input tap $COORDS
+    play_found=1
+    break
+  fi
+  SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  W=$(echo "$SIZE" | cut -dx -f1); H=$(echo "$SIZE" | cut -dx -f2)
+  adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/4)) 400
+done
+if [ "$play_found" != 1 ]; then echo "Launcher PLAY WORLD button not found"; exit 1; fi
+sleep 5
 # Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
 sleep 2
 if adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
@@ -49,7 +76,7 @@ adb shell input tap $((W*3/4)) $((H/2))
 sleep 2
 dump_shot shot3_after_tap
 
-PID=$(adb shell pidof "$PKG" | tr -d '\r')
+PID=$(adb shell pidof "$PKG:game" | tr -d '\r')
 ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
 adb exec-out screencap -p > smoke-screenshot.png || true
 adb logcat -d > smoke-logcat.txt
@@ -64,7 +91,7 @@ if [ -z "$PID" ]; then
   echo "SMOKE TEST FAILED: app process is not running"
   exit 1
 fi
-if ! echo "$ACTIVITY_STATE" | grep -q "$PKG"; then
+if ! echo "$ACTIVITY_STATE" | grep -q "MainActivity"; then
   echo "SMOKE TEST FAILED: game activity is not in the foreground"
   exit 1
 fi

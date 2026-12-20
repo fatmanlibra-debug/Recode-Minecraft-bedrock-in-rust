@@ -1,4 +1,6 @@
 mod blocks;
+mod launch;
+mod survival;
 mod hud;
 mod mods;
 mod player;
@@ -13,6 +15,8 @@ use mods::{ModRegistry, ModsPlugin};
 
 #[cfg_attr(target_os = "android", bevy_main)]
 fn main() {
+    let config = launch::LaunchConfig::read();
+    let dist = match config.graphics { 0 => 3, 1 => 2, _ => world::START_RENDER_DIST };
     App::new()
         .add_plugins(
             DefaultPlugins
@@ -30,21 +34,23 @@ fn main() {
         .init_resource::<ModRegistry>()
         .add_plugins(ModsPlugin)
         .init_resource::<player::PlayerInput>()
-        .init_resource::<player::Hotbar>()
+        .insert_resource(player::Hotbar { survival: config.survival, recipes: crate::survival::recipes(&config), ..default() })
+        .insert_resource(config)
+        .init_resource::<survival::Vitals>()
         .init_resource::<player::Selection>()
         .init_resource::<world::DirtyChunks>()
         .init_resource::<world::LoadedChunks>()
         .init_resource::<world::Streaming>()
         .init_resource::<player::Swing>()
         .init_resource::<player::Underwater>()
-        .insert_resource(world::RenderDist(world::START_RENDER_DIST))
+        .insert_resource(world::RenderDist(dist))
         .init_resource::<touch::TouchState>()
         .init_resource::<touch::StickVis>()
         .insert_resource(ClearColor(Color::srgb(0.47, 0.68, 0.96)))
         .add_systems(PreStartup, (blocks::setup_atlas, save::init_world))
         .add_systems(
             Startup,
-            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos),
+            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos, survival::setup),
         )
         .add_systems(
             Update,
@@ -54,6 +60,7 @@ fn main() {
                 touch::touch_input,
                 player::player_physics,
                 player::update_selection,
+                survival::tick,
                 player::block_interaction,
                 world::stream_chunks,
             )
@@ -64,7 +71,7 @@ fn main() {
             (
                 player::update_particles,
                 player::animate_hand,
-                world::adapt_render_distance,
+                world::adapt_render_distance.run_if(|c: Res<launch::LaunchConfig>| c.graphics == 2),
                 player::draw_selection,
                 sky::update_sky,
                 hud::update_hud,
