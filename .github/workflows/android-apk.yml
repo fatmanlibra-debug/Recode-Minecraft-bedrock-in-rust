@@ -61,6 +61,14 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
+      - name: Prepare Rust Android library entry point
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        shell: bash
+        run: |
+          if [ ! -f src/lib.rs ]; then
+            printf 'include!("main.rs");\\n' > src/lib.rs
+          fi
+
       - name: Build Rust Android library
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --lib --release
