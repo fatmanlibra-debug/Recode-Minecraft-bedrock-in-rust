@@ -7,6 +7,7 @@ on:
     paths:
       - "src/**"
       - "android/**"
+      - "scripts/**"
       - "Cargo.toml"
       - ".github/workflows/android-apk.yml"
 
