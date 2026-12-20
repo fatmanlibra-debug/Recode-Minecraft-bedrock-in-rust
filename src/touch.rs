@@ -14,6 +14,7 @@ enum Role {
     Look { start: f32, moved: f32, held: bool, last: f32 },
     Jump,
     Down,
+    Sprint,
     Ignore,
 }
 
@@ -57,6 +58,8 @@ pub fn touch_input(
             Role::Ignore
         } else if flying && layout.down.contains(p) {
             Role::Down
+        } else if !flying && layout.sprint.contains(p) {
+            Role::Sprint
         } else if let Some(i) = layout.slots.iter().position(|r| r.contains(p)) {
             hotbar.select(i);
             Role::Ignore
@@ -82,6 +85,7 @@ pub fn touch_input(
             }
             Role::Jump => input.jump = true,
             Role::Down => input.descend = true,
+            Role::Sprint => input.sprint = true,
             Role::Look { start, moved, held, last } => {
                 let d = t.delta();
                 input.look += d;
