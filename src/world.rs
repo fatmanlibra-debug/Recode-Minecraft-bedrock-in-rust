@@ -17,9 +17,15 @@ pub const SEA: i32 = 22;
 pub const RENDER_DIST: i32 = 4;
 #[cfg(not(target_os = "android"))]
 pub const RENDER_DIST: i32 = 6;
-// Spread terrain work across frames to avoid visible frame-time spikes on mobile GPUs.
+// Keep mobile frame times stable; desktop retains the faster streaming budget.
+#[cfg(target_os = "android")]
 const GEN_BUDGET: usize = 2;
+#[cfg(target_os = "android")]
 const MESH_BUDGET: usize = 1;
+#[cfg(not(target_os = "android"))]
+const GEN_BUDGET: usize = 3;
+#[cfg(not(target_os = "android"))]
+const MESH_BUDGET: usize = 2;
 
 fn idx(x: i32, y: i32, z: i32) -> usize {
     ((y * CS + z) * CS + x) as usize
