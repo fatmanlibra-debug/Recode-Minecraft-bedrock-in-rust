@@ -26,8 +26,10 @@ Keep older installations and see SIGNING.md for the permanent signing workflow.
 Existing save structure, world generation, recipes and resource packs are unchanged.
 
 CI must pass core tests, ARM64/x86_64 Android compilation, signature/package/size
-checks, same-certificate QA upgrade, app coexistence, and Android 13/15 gameplay
+checks, same-certificate QA upgrade, Horizon and available older app coexistence, and Android 13/15 gameplay
 on land, below water, above water and at night. The controlled scene additionally
 tests the actual touch-driven held-item change and day/night luminance. Only then
 does the preview publish. Physical-device flicker and FPS remain unknown; no
 photosensitivity safety guarantee is made.
+
+Older archive fixtures are optional only if both authenticated and public downloads are unavailable; the immediate Horizon build is mandatory and has a publishing-artifact fallback. Logs identify exactly which earlier editions were installed and verified.

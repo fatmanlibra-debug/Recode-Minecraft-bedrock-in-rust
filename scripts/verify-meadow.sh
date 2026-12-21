@@ -9,24 +9,46 @@ MIGRATION_ID=com.voxelwild.mobile.qa
 OLD=com.voxelwild.game
 TIDES_ID=com.voxelwild.tides08
 save_fixture='(seed:12,pos:(1.0,25.0,2.0),yaw:0.0,pitch:0.0,slot:0,time:0.2,flying:false,edits:[((2,20,-1),20)],page:3,inventory:(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),inventory_extra:(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18),generator:1)'
-adb install "$FRONTIER"
-adb install "$TIDES"
-adb install "$MIGRATION"
-adb install "$CLEARWATER"
+# The immediate previous public release is mandatory. Earlier releases may
+# have been removed from the archive; log precisely which ones are available.
+installed=()
+install_optional() {
+  local apk="$1" pkg="$2"
+  if [ -s "$apk" ]; then
+    adb install "$apk"
+    adb shell pm path "$pkg" | grep -q '^package:'
+    installed+=("$pkg")
+  else
+    echo "COEXISTENCE NOT TESTED: $pkg fixture not available"
+  fi
+}
+install_optional "$FRONTIER" "$OLD"
+install_optional "$TIDES" "$TIDES_ID"
+install_optional "$MIGRATION" "$MIGRATION_ID"
+install_optional "$CLEARWATER" "$CLEARWATER_ID"
+test -s "$HORIZON"
 adb install "$HORIZON"
+adb shell pm path "$HORIZON_ID" | grep -q '^package:'
+installed+=("$HORIZON_ID")
 adb install "$BASE"
-for pkg in "$OLD" "$TIDES_ID" "$MIGRATION_ID" "$CLEARWATER_ID" "$HORIZON_ID" "$QA"; do
+installed+=("$QA")
+for pkg in "${installed[@]}"; do
   adb shell "run-as $pkg mkdir -p files"
   printf '%s' "preserve-$pkg" | adb shell "run-as $pkg sh -c 'cat > files/compatibility-sentinel.txt'"
 done
-printf '%s' "$save_fixture" | adb shell "run-as $QA sh -c 'cat > files/world_5.ron'"
+for pkg in "$QA" "$HORIZON_ID"; do
+  printf '%s' "$save_fixture" | adb shell "run-as $pkg sh -c 'cat > files/world_5.ron'"
+done
 adb install -r "$NEXT"
 adb shell dumpsys package "$QA" | grep 'versionCode=15' >/dev/null
-for pkg in "$OLD" "$TIDES_ID" "$MIGRATION_ID" "$CLEARWATER_ID" "$HORIZON_ID" "$QA"; do
+for pkg in "${installed[@]}"; do
   actual=$(adb shell "run-as $pkg cat files/compatibility-sentinel.txt" | tr -d '\r')
   test "$actual" = "preserve-$pkg"
+  echo "COEXISTENCE PASS: $pkg"
 done
-actual=$(adb shell "run-as $QA cat files/world_5.ron" | tr -d '\r')
-test "$actual" = "$save_fixture"
-echo 'UPGRADE PASS: versionCode 14 → 15 and old Frontier/Tides/0.8.2/Clearwater/Horizon data intact; legacy save unchanged.'
+for pkg in "$QA" "$HORIZON_ID"; do
+  actual=$(adb shell "run-as $pkg cat files/world_5.ron" | tr -d '\r')
+  test "$actual" = "$save_fixture"
+done
+echo 'UPGRADE PASS: versionCode 14 → 15; installed earlier apps and actual Horizon/new QA saves intact.'
 ./scripts/smoke-meadow.sh "$NEXT"
