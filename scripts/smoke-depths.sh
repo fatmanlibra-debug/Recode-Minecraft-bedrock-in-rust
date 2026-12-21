@@ -3,17 +3,29 @@
 set -euo pipefail
 APK="$1"
 PKG=com.voxelwild.depthspreview
+ACTIVITY="$PKG/com.example.rustvoxelsandbox.LauncherActivity"
+diagnose_failure() {
+  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
+  adb logcat -d > smoke-logcat.txt || true
+  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.depthspreview' smoke-logcat.txt | tail -100 || true
+  adb exec-out screencap -p > smoke-screenshot.png || true
+  if [ -f locker.xml ]; then cat locker.xml; fi
+}
+trap diagnose_failure ERR
+launch_native() {
+  adb shell am start -W -n "$ACTIVITY"
+}
 
 adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
 adb logcat -c
 # Test emulator only: suppress Android’s one-time fullscreen onboarding overlay.
 # It otherwise intercepts gameplay input even though MainActivity is foreground.
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+launch_native
 # Fresh install: prove the native launcher and built-in behavior locker actually work.
 tap_text() {
   local LABEL="$1"
-  for attempt in 1 2 3; do
+  for attempt in {1..12}; do
     sleep 1
     adb shell uiautomator dump /sdcard/locker.xml >/dev/null || continue
     adb pull /sdcard/locker.xml locker.xml >/dev/null
@@ -167,7 +179,7 @@ echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
 # Clear only the isolated CI emulator installation, never a user's phone.
 adb shell pm clear "$PKG"
 adb logcat -c
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+launch_native
 tap_text 'START REEF EXPEDITION'
 sleep 8
 adb shell run-as "$PKG" cat files/launch.txt > reef-profile.txt
