@@ -582,8 +582,22 @@ fn texture_pixel(config: &crate::launch::LaunchConfig, tile:usize, x:i32, y:i32)
 
 const HUD_TILE: usize=40;
 const HUD_GAP: usize=4;
-/// Renders a miniature orthographic cube into an opaque tile. No per-frame 3D
-/// preview scene or extra image handles; imported textures are respected.
+/// Samples the three visible faces of an orthographic cube. The transparent 
+/// exterior is represented by None, so even a solid-color resource pack is correct.
+fn cube_pixel(config:&crate::launch::LaunchConfig,b:Block,fx:f32,fy:f32)->Option<[u8;4]>{
+    let ax=(fx-20.0)/15.0;let ay=(fy-4.0)/7.5;
+    let (u,v)=((ay+ax)*0.5,(ay-ax)*0.5);
+    let sample=|face:Face,u:f32,v:f32,shade:f32| {
+        let mut c=texture_pixel(config,b.tile(face),(u*16.).floor().clamp(0.,15.) as i32,(v*16.).floor().clamp(0.,15.) as i32);
+        for k in 0..3{c[k]=(c[k] as f32*shade).round() as u8;}c
+    };
+    if (0.0..1.0).contains(&u)&&(0.0..1.0).contains(&v){return Some(sample(Face::Top,u,v,1.0))}
+    let side_y=fy-(11.5+(1.-ax.abs())*7.5);
+    if ax.abs()<1.0&&(0.0..15.0).contains(&side_y) {
+        return Some(sample(Face::Side,if ax<0.{1.+ax}else{ax},side_y/15.,if ax<0.{0.80}else{0.63}))
+    }
+    None
+}
 fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4]{
     let n=HUD_TILE;
     if x==0||y==0||x==n-1||y==n-1{return [105,117,112,255]}
@@ -595,26 +609,50 @@ fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4
         }
         return bg;
     }
-    // Pixel centers map the three visible parallelograms to texture coordinates.
+    cube_pixel(config,b,x as f32+0.5,y as f32+0.5).unwrap_or(bg)
+}
+
+const HAND_SIZE:usize=64;
+/// Original screen-space arm with a charcoal-blue sleeve and copper glove.
+/// The held cube/item is rendered into the very same immutable image. No
+/// extra 3D depth attachment, material updates, or animated camera motion.
+fn hand_pixel(config:&crate::launch::LaunchConfig,held:Option<Block>,x:usize,y:usize)->[u8;4]{
     let fx=x as f32+0.5;let fy=y as f32+0.5;
-    let ax=(fx-20.0)/15.0;let ay=(fy-4.0)/7.5;
-    let (u,v)=((ay+ax)*0.5,(ay-ax)*0.5);
-    let sample=|face:Face,u:f32,v:f32,shade:f32| {
-        let mut c=texture_pixel(config,b.tile(face),(u*16.).floor().clamp(0.,15.) as i32,(v*16.).floor().clamp(0.,15.) as i32);
-        for k in 0..3{c[k]=(c[k] as f32*shade).round() as u8;}c
-    };
-    if (0.0..1.0).contains(&u)&&(0.0..1.0).contains(&v){return sample(Face::Top,u,v,1.0)}
-    let side_y=fy-(11.5+(1.-ax.abs())*7.5);
-    if ax.abs()<1.0&&(0.0..15.0).contains(&side_y) {
-        return sample(Face::Side,if ax<0.{1.+ax}else{ax},side_y/15.,if ax<0.{0.80}else{0.63})
+    let mut p=[0,0,0,0];
+    // Projected forearm from bottom-right to center-left. Two shaded planes
+    // and a cuff make a readable, blocky first-person character silhouette.
+    let u=(fx+fy-69.0)/56.0;let v=(fx-fy+12.0)/24.0;
+    if (0.0..1.15).contains(&u)&&(-0.55..0.55).contains(&v){
+        let glove=u<0.39;let cuff=(0.39..0.49).contains(&u);
+        let light=v<0.14;
+        let detail=((x/3+y/4)%3) as u8;
+        p=if glove {if light{[163+detail*4,117+detail*3,78,255]}else{[109,76,52,255]}}
+          else if cuff{if light{[113,126,117,255]}else{[69,82,75,255]}}
+          else if light{[58+detail*3,91+detail*3,109+detail*2,255]}
+          else{[39,61,77,255]};
     }
-    bg
+    if let Some(b)=held {
+        if b.is_item(){
+            // The original item art has an explicit dark background. Keep
+            // custom textures intact even if a pack uses that same color.
+            if (4..42).contains(&x)&&(2..40).contains(&y){
+                let tile=b.tile(Face::Side);
+                let c=texture_pixel(config,tile,((x-4)*16/38) as i32,((y-2)*16/38) as i32);
+                if config.textures.contains_key(&tile)||c!=[28,39,44,255]{return c;}
+            }
+        }else if let Some(c)=cube_pixel(config,b,(fx-1.0)/1.35,fy/1.35){
+            return c;
+        }
+    }
+    p
 }
 
 #[derive(Resource)]
 pub struct Atlas {
     pub image: Handle<Image>,
     pub hud_pages: Vec<Handle<Image>>,
+    pub hands:Vec<Handle<Image>>,
+    pub empty_hand:Handle<Image>,
     pub solid: Handle<StandardMaterial>,
     pub water: Handle<StandardMaterial>,
     
@@ -659,6 +697,15 @@ pub fn setup_atlas(
         }
         hud_pages.push(images.add(make_image(pixels,w,h,1,ImageSampler::nearest())));
     }
+    // Precompute the view-model once, independent of the hotbar strip. All
+    // pixels are opaque or transparent; never use temporally changing alpha.
+    let mut hands=Vec::with_capacity(HOTBAR.len());
+    for held in HOTBAR.iter().copied().map(Some).chain(std::iter::once(None)){
+        let mut pixels=Vec::with_capacity(HAND_SIZE*HAND_SIZE*4);
+        for y in 0..HAND_SIZE{for x in 0..HAND_SIZE{pixels.extend_from_slice(&hand_pixel(&config,held,x,y));}}
+        hands.push(images.add(make_image(pixels,HAND_SIZE,HAND_SIZE,1,ImageSampler::nearest())));
+    }
+    let empty_hand=hands.pop().expect("empty hand image");
     // Box-filtered mip chain, stored level after level.
     let mut data = level0.clone();
     let (mut w, mut h) = (width, height);
@@ -738,7 +785,7 @@ pub fn setup_atlas(
         unlit: true,
         ..default()
     });
-    commands.insert_resource(Atlas { image, hud_pages, solid, water });
+    commands.insert_resource(Atlas { image, hud_pages, hands, empty_hand, solid, water });
 }
 
 
@@ -772,6 +819,17 @@ mod atlas_tests{
         let grass=hud_pixel(&c,Block::Grass,20,12);
         assert!(grass[1]>grass[0]&&grass[1]>grass[2]);
         assert_ne!(hud_pixel(&c,Block::Stone,10,20),hud_pixel(&c,Block::Stone,30,20));
+    }
+    #[test] fn viewmodel_has_transparent_exterior_and_visible_arm(){
+        let c=crate::launch::LaunchConfig::default();
+        let mut empty=0;let mut occupied=0;let mut changed=0;
+        for y in 0..HAND_SIZE {for x in 0..HAND_SIZE {
+            let a=hand_pixel(&c,None,x,y);let b=hand_pixel(&c,Some(Block::Grass),x,y);
+            assert!(matches!(a[3],0|255)&&matches!(b[3],0|255));
+            if a[3]==0{empty+=1}else{occupied+=1}
+            if a!=b{changed+=1;}
+        }}
+        assert!(empty>1000&&occupied>300&&changed>300);
     }
     #[test] fn all_ids_tiles_and_pages_are_consistent(){
         assert!(ATLAS_COLS*CELL<=2048 && ATLAS_ROWS*CELL<=2048);

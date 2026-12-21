@@ -730,6 +730,60 @@ fn append_plant(buf:&mut Buf,b:Block,x:i32,y:i32,z:i32) {
     }
 }
 
+/// Surface accents are purely visual: there are no new block IDs, collision
+/// cells or save edits. Their placement is deterministic in world coordinates.
+/// Rebuilding after mining/placing automatically removes accents from covered cells.
+fn detail_kind(pad:&Padded,b:Block,x:i32,y:i32,z:i32)->u8{
+    if !matches!(b,Block::Grass|Block::Moss)||y<=SEA+1||y>=HEIGHT-1||pad.get(x,y+1,z)!=Block::Air{return 0;}
+    let wx=x+pad.origin.x;let wz=z+pad.origin.y;
+    // Prefer open grassy patches; occasional understory greenery remains.
+    if pad.sky(x,y+1,z)<0.42{return 0;}
+    let cluster=hash2(wx.div_euclid(5),wz.div_euclid(5),3459);
+    let r=hash2(wx,wz,3461);
+    let density=(if b==Block::Moss{0.19}else{0.11})+cluster*0.13;
+    if r<0.018 {if hash2(wx,wz,3462)>0.5{2}else{3}}
+    else if r<density{1}else{0}
+}
+fn detail_box(buf:&mut Buf,lo:[f32;3],hi:[f32;3],tile:Block,tint:[f32;3]){
+    for (n,u,v,face,shade) in FACES.iter(){
+        // The root and bloom touch other terrain/mesh. Omit underside
+        // faces (never seen from standing height) to avoid coplanar faces.
+        if *face==Face::Bottom{continue;}
+        let base=buf.pos.len() as u32;
+        for (cu,cv) in CORNERS.iter(){
+            let p: [f32;3]=std::array::from_fn(|a|lo[a]+(hi[a]-lo[a])*(n[a].max(0)+cu*u[a]+cv*v[a]) as f32);
+            let (tx,ty)=face_uv(*face,u,*cu,*cv);
+            buf.pos.push(p);buf.nor.push([n[0] as f32,n[1] as f32,n[2] as f32]);
+            buf.uv.push(tile_uv(tile.tile(*face),tx,ty));
+            buf.col.push([shade*tint[0],shade*tint[1],shade*tint[2],1.0]);
+        }
+        buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
+    }
+}
+fn append_surface_detail(buf:&mut Buf,pad:&Padded,b:Block,x:i32,y:i32,z:i32){
+    let kind=detail_kind(pad,b,x,y,z);
+    if kind==0{return}
+    let wx=x+pad.origin.x;let wz=z+pad.origin.y;
+    let cx=x as f32+0.32+hash2(wx,wz,3463)*0.34;
+    let cz=z as f32+0.32+hash2(wx,wz,3464)*0.34;
+    let fy=(y+1) as f32;
+    let h=0.24+hash2(wx,wz,3465)*0.20;
+    let blade=|buf:&mut Buf,dx:f32,dz:f32,height:f32,w:f32|{
+        detail_box(buf,[cx+dx-w,fy,cz+dz-w],[cx+dx+w,fy+height,cz+dz+w],
+            Block::Leaves,[0.92,1.20,0.87]);
+    };
+    if kind==1{
+        blade(buf,-0.12,-0.05,h*0.72,0.040);
+        blade(buf,0.02,0.08,h,0.045);
+        blade(buf,0.14,-0.06,h*0.56,0.035);
+    }else{
+        blade(buf,0.0,0.0,h,0.042);
+        let flower=if kind==2{Block::AmberCoral}else{Block::RoseCoral};
+        detail_box(buf,[cx-0.12,fy+h,cz-0.12],[cx+0.12,fy+h+0.11,cz+0.12],flower,[1.0,1.0,1.0]);
+        blade(buf,-0.12,0.10,h*0.46,0.035);
+    }
+}
+
 /// Merge exposed, coplanar liquid tops within each chunk and height plane.
 fn merge_water_tops(pad:&Padded,buf:&mut Buf) {
     for y in 0..HEIGHT {
@@ -766,7 +820,12 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                 }
                 if b.is_item(){continue;}
                 if b.is_aquatic_plant(){append_plant(&mut solid,b,x,y,z);}
+                append_surface_detail(&mut solid,pad,b,x,y,z);
                 let is_water = b.is_water();
+                let mut block_shade=None;
+                let shade_for_block=||if matches!(b,Block::Grass|Block::Leaves|Block::PineLeaves|Block::BirchLeaves|Block::Moss|Block::Stone|Block::Sand) {
+                    0.94+0.06*hash2(x+pad.origin.x,z+pad.origin.y,971)
+                }else{1.0};
                 for (n, u, v, face, shade) in FACES.iter() {
                     if is_water && *face==Face::Top {continue;}
                     let nb = pad.get(x + n[0], y + n[1], z + n[2]);
@@ -833,9 +892,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         }else{
                             // Small, deterministic shade variation breaks tiled repetition.
                             // A mild warm top / cool side fill creates more natural block depth.
-                            let k=if matches!(b,Block::Grass|Block::Leaves|Block::PineLeaves|Block::BirchLeaves|Block::Moss|Block::Stone|Block::Sand) {
-                                0.94+0.06*hash2(x+pad.origin.x,z+pad.origin.y,971)
-                            }else{1.0};
+                            let k=*block_shade.get_or_insert_with(shade_for_block);
                             let (r,g,bl)=if is_water||b.is_luminous(){(1.0,1.0,1.0)}
                                 else if *face==Face::Top{(1.0,0.98,0.94)}else{(0.93,0.97,1.0)};
                             buf.col.push([l*k*r,l*k*g,l*k*bl,1.0]);
@@ -1237,6 +1294,25 @@ mod tides_tests {
         let a=Padded::build(&w,IVec2::ZERO);let b=Padded::build(&w,IVec2::X);
         assert_eq!(water_vertex_tint(&a,CS,SEA,5),water_vertex_tint(&b,0,SEA,5));
         for x in -20..20{let (u,v)=natural_uv(Block::Grass,Face::Top,x,3,(0.,1.));assert!((0.0..=1.0).contains(&u)&&(0.0..=1.0).contains(&v));}
+    }
+    #[test]
+    fn surface_accents_are_deterministic_and_removed_when_covered(){
+        let mut w=VoxelWorld::new(1,3);
+        let mut data=vec![Block::Air;(CS*HEIGHT*CS) as usize];
+        for z in 0..CS{for x in 0..CS{data[idx(x,SEA+4,z)]=Block::Grass;}}
+        w.chunks.insert(IVec2::ZERO,data);
+        let pad=Padded::build(&w,IVec2::ZERO);
+        let y=SEA+4;
+        let (x,z)=(0..CS).flat_map(|z|(0..CS).map(move |x|(x,z))).find(|&(x,z)|detail_kind(&pad,Block::Grass,x,y,z)>0).unwrap();
+        let mut buf=Buf::new();
+        append_surface_detail(&mut buf,&pad,Block::Grass,x,y,z);
+        assert!(!buf.pos.is_empty()&&buf.idx.len()<=90);
+        assert_eq!(w.get(IVec3::new(x,y+1,z)),Block::Air);
+        let next=Padded::build(&w,IVec2::ZERO);
+        assert_eq!(detail_kind(&pad,Block::Grass,x,y,z),detail_kind(&next,Block::Grass,x,y,z));
+        w.set_block(IVec3::new(x,y+1,z),Block::Stone);
+        let covered=Padded::build(&w,IVec2::ZERO);
+        assert_eq!(detail_kind(&covered,Block::Grass,x,y,z),0);
     }
     #[test]
     fn aquatic_edits_survive_regeneration_on_negative_chunk_boundary(){

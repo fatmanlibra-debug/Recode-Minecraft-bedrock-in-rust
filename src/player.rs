@@ -7,8 +7,8 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::camera::Projection;
 
-use crate::blocks::{hash2, Atlas, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
-use crate::world::{block_cube_mesh, raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
+use crate::blocks::{hash2, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
+use crate::world::{raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
 
 const HALF_W: f32 = 0.3;
 const BODY_H: f32 = 1.8;
@@ -87,7 +87,7 @@ impl Hotbar {
             self.inventory[r.input as usize]-=r.cost;
             if let Some((id,c))=r.extra {self.inventory[id as usize]-=c;}
             self.add(Block::from_u8(r.output),r.amount);
-            self.notice=format!("Made {} × {}",r.amount,Block::from_u8(r.output).name());
+            self.notice=format!("Made {} x {}",r.amount,Block::from_u8(r.output).name());
         }
         self.label_timer=3.0;
     }
@@ -133,8 +133,6 @@ pub struct Underwater(pub bool);
 #[derive(Resource, Default)]
 pub struct Swing(pub f32);
 
-#[derive(Component)]
-pub struct HeldBlock;
 
 pub fn setup_gizmos(mut store: ResMut<GizmoConfigStore>) {
     let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
@@ -148,9 +146,7 @@ pub fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     init: Res<InitialState>,
     dist: Res<RenderDist>,
-    atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
-    config: Res<crate::launch::LaunchConfig>,
     protection: Res<crate::save::SaveProtection>,
 ) {
     if protection.0{hotbar.notice="TEMPORARY SESSION - original save protected".into();hotbar.label_timer=12.0;}
@@ -159,7 +155,6 @@ pub fn spawn_player(
     hotbar.inventory = init.inventory;
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
-    let hand_mesh = meshes.add(block_cube_mesh(hotbar.block()));
     commands
         .spawn((
             Camera3d::default(),
@@ -190,36 +185,7 @@ pub fn spawn_player(
                 pitch: init.pitch,
             },
         ))
-        .with_children(|p| {
-            if config.graphics==0 {return;}
-            p.spawn((
-                Mesh3d(hand_mesh),
-                MeshMaterial3d(atlas.solid.clone()),
-                Transform::from_xyz(0.42, -0.38, -0.75)
-                    .with_rotation(Quat::from_euler(EulerRot::YXZ, -0.55, 0.25, 0.0))
-                    .with_scale(Vec3::splat(0.30)),
-                HeldBlock,
-            ));
-        });
-}
-
-/// Keeps the held block in sync with the hotbar and animates bobbing and swinging.
-/// Keeps the held block stable to reduce repetitive motion and visual flicker.
-pub fn animate_hand(
-    hotbar: Res<Hotbar>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut hand: Query<(&mut Transform, &mut Mesh3d), With<HeldBlock>>,
-    mut shown: Local<usize>,
-) {
-    let Ok((mut tf, mut mesh)) = hand.get_single_mut() else { return; };
-    if *shown != hotbar.page * 9 + hotbar.selected + 1 {
-        *shown = hotbar.page * 9 + hotbar.selected + 1;
-        mesh.0 = meshes.add(block_cube_mesh(hotbar.block()));
-    }
-    let position=Vec3::new(0.42,-0.38,-0.75);
-    let rotation=Quat::from_euler(EulerRot::YXZ,-0.55,0.25,0.0);
-    if tf.translation!=position {tf.translation=position;}
-    if tf.rotation!=rotation {tf.rotation=rotation;}
+        ;
 }
 
 pub fn reset_input(mut input: ResMut<PlayerInput>) {

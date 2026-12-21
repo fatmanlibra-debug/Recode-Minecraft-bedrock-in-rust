@@ -11,6 +11,7 @@
         <package android:name="com.voxelwild.mobile.qa" />
         <package android:name="com.voxelwild.clearwater09" />
         <package android:name="com.voxelwild.horizon010" />
+        <package android:name="com.voxelwild.meadow011" />
     </queries>
     <application
         android:allowBackup="false"

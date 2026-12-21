@@ -27,6 +27,7 @@ pub struct Layout {
     pub action:Rect,
     pub stick_radius: f32,
     pub slot: f32,
+    pub hand:Rect,
 }
 
 impl Layout {
@@ -41,8 +42,10 @@ impl Layout {
             let x = left + i as f32 * (slot + gap);
             *s = Rect::new(x, top, x + slot, top + slot);
         }
+        let hand_size=(h*0.35).min((w-slots[8].max.x-6.0).max(0.0)).min(150.0);
+        let hand=Rect::new(w-hand_size-2.0,h-hand_size,w-2.0,h);
         let btn = (h * 0.135).clamp(44.0, 72.0);
-        let bottom = top - 28.0;
+        let bottom = (top - 28.0).min((hand.min.y+12.0).max(53.0+btn*2.0+16.0));
         let jump = Rect::new(w - btn - 18.0, bottom - btn, w - 18.0, bottom);
         let fly = Rect::new(jump.min.x, jump.min.y - btn - 12.0, jump.max.x, jump.min.y - 12.0);
         let down = Rect::new(jump.min.x - btn - 14.0, jump.min.y, jump.min.x - 14.0, jump.max.y);
@@ -61,7 +64,7 @@ impl Layout {
             down,
             sprint, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
-            slot,
+            slot,hand,
         }
     }
 }
@@ -69,6 +72,8 @@ impl Layout {
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
     HotbarStrip,
+    ViewModel,
+    NightShade,
     HotbarSelection,
     Count(usize),
     Page,
@@ -87,14 +92,14 @@ pub enum HudPart {
     Sprint,
     CrossH,
     CrossV,
+    CrossShadowH,
+    CrossShadowV,
     StickBase,
     StickKnob,
     Label,
     Debug,
 }
 
-#[derive(Component)]
-pub struct HudStrip;
 
 fn button(commands: &mut Commands, part: HudPart, label: &str) {
     commands
@@ -139,18 +144,24 @@ fn text_node(commands: &mut Commands, part: HudPart, size: f32, text: &str) {
 pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     // A dedicated overlay view loads the already rendered scene, rather than sharing
     // the 3D camera's render graph and depth/mesh processing.
-    info!("CLEARWATER_HUD immutable strips={} overlay camera=2d; HORIZON_HUD isometric cubes and vitals",PAGE_COUNT);
+    info!("CLEARWATER_HUD immutable strips={} overlay camera=2d; MEADOW_HUD isometric cubes, viewmodel and night shade",PAGE_COUNT);
     commands.spawn((
         Camera2d,
         Camera {order:1,clear_color:ClearColorConfig::None,..default()},
         IsDefaultUiCamera,
         Msaa::Off,
     ));
+    // The world-only tint is below every HUD element on the existing overlay
+    // camera. No terrain material, texture or depth buffer is changed at night.
+    commands.spawn((Node{position_type:PositionType::Absolute,..default()},
+        BackgroundColor(Color::NONE),GlobalZIndex(-10),HudPart::NightShade));
+    commands.spawn((Node{position_type:PositionType::Absolute,..default()},
+        ImageNode::new(atlas.empty_hand.clone()),GlobalZIndex(8),HudPart::ViewModel));
     commands.spawn((
         Node {position_type:PositionType::Absolute,..default()},
         ImageNode::new(atlas.hud_pages[0].clone()),
         GlobalZIndex(20),
-        HudPart::HotbarStrip,HudStrip,
+        HudPart::HotbarStrip,
     ));
     commands.spawn((
         Node {position_type:PositionType::Absolute,border:UiRect::all(Val::Px(2.0)),..default()},
@@ -180,14 +191,16 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     button(&mut commands, HudPart::Fly, "FLY");
     button(&mut commands, HudPart::Down, "DOWN");
     button(&mut commands, HudPart::Sprint, "SPRINT");
-    for part in [HudPart::CrossH, HudPart::CrossV] {
+    for part in [HudPart::CrossShadowH,HudPart::CrossShadowV,HudPart::CrossH, HudPart::CrossV] {
         commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.91,0.93,0.92)),
-            GlobalZIndex(12),
+            BackgroundColor(if matches!(part,HudPart::CrossShadowH|HudPart::CrossShadowV){
+                Color::srgba(0.08,0.11,0.10,0.9)
+            }else{Color::srgb(0.96,0.97,0.95)}),
+            GlobalZIndex(if matches!(part,HudPart::CrossShadowH|HudPart::CrossShadowV){11}else{12}),
             part,
         ));
     }
@@ -226,6 +239,15 @@ fn set_bg(bg: Option<Mut<BackgroundColor>>, color: Color) {
     }
 }
 
+/// Slow daylight curve, clamped and quantized so stable times of day
+/// do not trigger repeated background updates. HUD remains fully bright.
+pub fn night_opacity(t:f32)->f32 {
+    let sun=(t.rem_euclid(1.0)*std::f32::consts::TAU).sin();
+    let dark=((0.15-sun)/0.55).clamp(0.0,1.0);
+    let smooth=dark*dark*(3.0-2.0*dark);
+    (smooth*0.34*255.0).round()/255.0
+}
+
 pub fn update_hud(
     time: Res<Time>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -236,7 +258,7 @@ pub fn update_hud(
     world:Res<crate::world::VoxelWorld>,
     vitals: Res<crate::survival::Vitals>,
     protection: Res<crate::save::SaveProtection>,
-    mut strip: Query<&mut ImageNode,With<HudStrip>>,
+    mut strip: Query<(&mut ImageNode,&HudPart)>,
     player: Query<(&Transform, &Player)>,
     mut fps: Local<f32>,
     mut debug_timer: Local<f32>,
@@ -257,6 +279,8 @@ pub fn update_hud(
         *logged_size=size;let scale=window.scale_factor();
         info!("CLEARWATER_HUD_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.slots[0].min.x*scale,layout.slots[0].min.y*scale,layout.slots[8].max.x*scale,layout.slots[8].max.y*scale);
+        info!("MEADOW_VIEW_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
+            layout.hand.min.x*scale,layout.hand.min.y*scale,layout.hand.max.x*scale,layout.hand.max.y*scale);
     }
     let (pos, flying, rafting) = player
         .get_single()
@@ -269,8 +293,14 @@ pub fn update_hud(
         hotbar.label_timer = (hotbar.label_timer - dt).max(0.0);
     }
 
-    if let Ok(mut image)=strip.get_single_mut(){
-        let handle=&atlas.hud_pages[hotbar.page.min(PAGE_COUNT-1)];
+    let hand_index=hotbar.page.min(PAGE_COUNT-1)*9+hotbar.selected.min(8);
+    let held=if !hotbar.survival||hotbar.count(HOTBAR[hand_index])>0{&atlas.hands[hand_index]}else{&atlas.empty_hand};
+    for (mut image,part) in &mut strip{
+        let handle=match *part {
+            HudPart::HotbarStrip=>&atlas.hud_pages[hotbar.page.min(PAGE_COUNT-1)],
+            HudPart::ViewModel=>held,
+            _=>continue,
+        };
         if image.image!=*handle{image.image=handle.clone();}
     }
     let idle_stick = Vec2::new(w * 0.13, h * 0.73);
@@ -280,6 +310,13 @@ pub fn update_hud(
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
+            HudPart::ViewModel=>place(&mut node,layout.hand),
+            HudPart::NightShade=>{
+                place(&mut node,Rect::new(0.0,0.0,w,h));
+                set_bg(bg,Color::srgba(0.015,0.035,0.095,night_opacity(tod.0)));
+            }
+            HudPart::CrossShadowH=>place(&mut node,Rect::new(w/2.0-10.0,h/2.0-2.0,w/2.0+10.0,h/2.0+2.0)),
+            HudPart::CrossShadowV=>place(&mut node,Rect::new(w/2.0-2.0,h/2.0-10.0,w/2.0+2.0,h/2.0+10.0)),
             HudPart::HotbarStrip=>place(&mut node,Rect::new(layout.slots[0].min.x,layout.slots[0].min.y,layout.slots[8].max.x,layout.slots[8].max.y)),
             HudPart::HotbarSelection=>place(&mut node,layout.slots[hotbar.selected.min(8)]),
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x+r.width()*0.35,r.max.y-12.0,r.max.x,r.max.y)); }
@@ -366,8 +403,8 @@ pub fn update_hud(
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
-                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  •  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)}
-                else {format!("Creative  •  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
+                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)}
+                else {format!("Creative  |  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
                 if text.0!=line{text.0=line;}
             }}
             HudPart::VitalText(i)=>{
@@ -391,7 +428,7 @@ pub fn update_hud(
                 let clock = ((t * 24.0 + 6.0) % 24.0) as i32;
                 let min = (((t * 24.0 + 6.0) % 1.0) * 60.0) as i32;
                 let line = format!(
-                    "{}  ·  {:.0}, {:.0}, {:.0}  ·  {:.0} fps  ·  {:02}:{:02}{}",
+                    "{}  |  {:.0}, {:.0}, {:.0}  |  {:.0} fps  |  {:02}:{:02}{}",
                     world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),
                     pos.x,
                     pos.y,
@@ -418,10 +455,21 @@ pub fn update_hud(
 mod layout_tests {
     use super::*;
     fn overlaps(a:Rect,b:Rect)->bool {a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y}
+    #[test] fn night_curve_is_bounded_and_continuous(){
+        assert_eq!(night_opacity(0.25),0.0);
+        assert!(night_opacity(0.75)>0.30);
+        for i in 0..9999 {
+            let a=night_opacity(i as f32/10000.0);
+            let b=night_opacity((i+1) as f32/10000.0);
+            assert!((0.0..=0.35).contains(&a));
+            assert!((a-b).abs()<0.008);
+        }
+    }
     #[test] fn touch_slots_do_not_overlap_action_buttons() {
         for (w,h) in [(480.,270.),(640.,360.),(1280.,720.),(1080.,480.),(2340.,1080.)] {
             let l=Layout::new(w,h);
             for r in l.slots {
+                assert!(!overlaps(r,l.hand));
                 assert!(r.min.x>=0.0 && r.max.x<=w && r.max.y<=h);
                 for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat,l.action] {assert!(!overlaps(r,b));}
             }

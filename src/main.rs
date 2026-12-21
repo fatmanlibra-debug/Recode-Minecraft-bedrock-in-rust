@@ -90,7 +90,6 @@ fn main() {
             Update,
             (
                 player::update_particles,
-                player::animate_hand,
                 marine::update_models,
                 world::adapt_render_distance.run_if(|c: Res<launch::LaunchConfig>| c.graphics == 2),
                 player::draw_selection.run_if(|c: Res<launch::LaunchConfig>| c.graphics != 0),
