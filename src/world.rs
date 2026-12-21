@@ -569,6 +569,7 @@ pub struct Padded {
     d: Vec<Block>,
     /// Highest solid block of each column (-1 if none); drives skylight.
     top: Vec<i32>,
+    origin: IVec2,
 }
 
 impl Padded {
@@ -598,7 +599,7 @@ impl Padded {
                 }
             }
         }
-        Self { d, top }
+        Self { d, top, origin:c*CS }
     }
 
     fn i(x: usize, y: usize, z: usize) -> usize {
@@ -674,6 +675,26 @@ const FACES: [([i32; 3], [i32; 3], [i32; 3], Face, f32); 6] = [
 const CORNERS: [(i32, i32); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
 const AO_LEVELS: [f32; 4] = [0.55, 0.72, 0.87, 1.0];
 
+fn natural_uv(b:Block,face:Face,x:i32,z:i32,uv:(f32,f32))->(f32,f32){
+    if face!=Face::Top || !matches!(b,Block::Grass|Block::Leaves|Block::PineLeaves|Block::BirchLeaves|Block::Stone|Block::Sand|Block::Dirt|Block::Moss|Block::Snow|Block::Gravel) {return uv;}
+    let (u,v)=uv;
+    match ((hash2(x,z,1349)*4.0) as u32).min(3) {
+        0=>(u,v),1=>(1.0-v,u),2=>(1.0-u,1.0-v),_=>(v,1.0-u)
+    }
+}
+/// Vertex depth tint shares the same four neighbouring columns at every chunk seam.
+fn water_vertex_tint(pad:&Padded,x:i32,y:i32,z:i32)->[f32;4]{
+    let mut depth=0.;
+    for dz in -1..=0 {for dx in -1..=0 {
+        let px=(x+dx+PAD) as usize;let pz=(z+dz+PAD) as usize;
+        let ground=pad.top[pz*PX+px];
+        depth+=(y-ground).clamp(0,12) as f32*0.25;
+    }}
+    let shallow=(1.0-depth/12.0).clamp(0.0,1.0);
+    // Underlying texture is teal-blue. Deep water darkens red/green while
+    // the shore retains its brighter hue; no alpha blending or changing phase.
+    [0.51+0.49*shallow,0.71+0.29*shallow,0.90+0.10*shallow,1.0]
+}
 fn face_uv(face: Face, u: &[i32; 3], cu: i32, cv: i32) -> (f32, f32) {
     if face == Face::Side {
         if u[1] == 1 {
@@ -724,7 +745,7 @@ fn merge_water_tops(pad:&Padded,buf:&mut Buf) {
             let x0=x as f32;let x1=(x+w) as f32;let z0=z as f32;let z1=(z+d) as f32;let h=y as f32+0.875;
             let base=buf.pos.len() as u32;
             for p in [[x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0]] {
-                buf.pos.push(p);buf.nor.push([0.0,1.0,0.0]);buf.uv.push([p[0]*0.25,p[2]*0.25]);buf.col.push([1.0;4]);
+                buf.pos.push(p);buf.nor.push([0.0,1.0,0.0]);buf.uv.push([p[0]*0.25,p[2]*0.25]);buf.col.push(water_vertex_tint(pad,p[0] as i32,y,p[2] as i32));
             }
             buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
         }}
@@ -802,14 +823,23 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         buf.uv.push(if is_water {
                             // Chunk width is a multiple of the repeat period, so seams align.
                             if n[0]!=0 {[p[2]*0.25,p[1]*0.25]}else if n[2]!=0 {[p[0]*0.25,p[1]*0.25]}else{[p[0]*0.25,p[2]*0.25]}
-                        }else{tile_uv(tile, tx, ty)});
+                        }else{let (u,v)=natural_uv(b,*face,x+pad.origin.x,z+pad.origin.y,(tx,ty));tile_uv(tile,u,v)});
                         let l = if is_water {0.82+0.18*shade} else if b.is_luminous() {1.0} else {shade * aos[k] * sky};
                         // Baked, static depth attenuation for immersed surfaces.
                         if !is_water && nb.is_water() {
                             let depth=(SEA-y).max(0) as f32;
                             let k=if b.is_luminous(){1.0}else{(1.0-depth*0.023).max(0.48)};
                             buf.col.push([l*k*0.65,l*k*0.86,l*k,1.0]);
-                        }else{buf.col.push([l,l,l,1.0]);}
+                        }else{
+                            // Small, deterministic shade variation breaks tiled repetition.
+                            // A mild warm top / cool side fill creates more natural block depth.
+                            let k=if matches!(b,Block::Grass|Block::Leaves|Block::PineLeaves|Block::BirchLeaves|Block::Moss|Block::Stone|Block::Sand) {
+                                0.94+0.06*hash2(x+pad.origin.x,z+pad.origin.y,971)
+                            }else{1.0};
+                            let (r,g,bl)=if is_water||b.is_luminous(){(1.0,1.0,1.0)}
+                                else if *face==Face::Top{(1.0,0.98,0.94)}else{(0.93,0.97,1.0)};
+                            buf.col.push([l*k*r,l*k*g,l*k*bl,1.0]);
+                        }
                     }
                     if aos[0] + aos[2] > aos[1] + aos[3] {
                         buf.idx
@@ -1195,6 +1225,18 @@ mod tides_tests {
         let p=Padded::build(&w,IVec2::ZERO);let mut b=Buf::new();merge_water_tops(&p,&mut b);
         assert_eq!(b.pos.len(),4);assert_eq!(b.idx.len(),6);
         assert_eq!(b.uv,vec![[0.,0.],[0.,4.],[4.,4.],[4.,0.]]);
+    }
+    #[test]
+    fn water_color_matches_on_shared_chunk_edge(){
+        let mut w=VoxelWorld::new(1,2);
+        for c in [IVec2::ZERO,IVec2::X]{
+            let mut data=vec![Block::Air;(CS*HEIGHT*CS) as usize];
+            for z in 0..CS{for x in 0..CS {data[idx(x,SEA-3,z)]=Block::Stone;data[idx(x,SEA,z)]=Block::Water;}}
+            w.chunks.insert(c,data);
+        }
+        let a=Padded::build(&w,IVec2::ZERO);let b=Padded::build(&w,IVec2::X);
+        assert_eq!(water_vertex_tint(&a,CS,SEA,5),water_vertex_tint(&b,0,SEA,5));
+        for x in -20..20{let (u,v)=natural_uv(Block::Grass,Face::Top,x,3,(0.,1.));assert!((0.0..=1.0).contains(&u)&&(0.0..=1.0).contains(&v));}
     }
     #[test]
     fn aquatic_edits_survive_regeneration_on_negative_chunk_boundary(){

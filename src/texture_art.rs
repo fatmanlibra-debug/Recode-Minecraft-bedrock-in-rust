@@ -12,12 +12,24 @@ fn variation(x:i32,y:i32,s:u32)->i32{
     // Sparse detail on broad, low-contrast patches: stable even when minified.
     ((h(x/3,y/3,s)-0.5)*14.0+(h(x,y,s+91)-0.5)*5.0).round() as i32
 }
+// Periodic, irregular mineral/leaf clusters. Neighbouring tiles join
+// visually without a rigid grid; seeded centers are shared across tile edges.
+fn patch(x:i32,y:i32,seed:u32)->(f32,f32) {
+    let (cx,cy)=(x.div_euclid(4),y.div_euclid(4));
+    let mut nearest=100.0; let mut value=0.0;
+    for gy in cy-1..=cy+1 {for gx in cx-1..=cx+1{
+        let (u,v)=(gx.rem_euclid(4),gy.rem_euclid(4));
+        let px=(gx*4) as f32+0.5+3.0*h(u,v,seed);
+        let py=(gy*4) as f32+0.5+3.0*h(u,v,seed+1);
+        let d=(x as f32-px).powi(2)+(y as f32-py).powi(2);
+        if d<nearest{nearest=d;value=h(u,v,seed+2);}
+    }}
+    (nearest,value)
+}
 fn mineral(x:i32,y:i32,seed:u32,base:Rgb,dark:Rgb,light:Rgb)->[u8;4]{
-    // Irregular four-pixel mineral clusters; the stagger prevents a checkerboard.
-    let row=y/4;let xx=x+(row%2)*2;
-    let a=h(xx/4,row,seed);
-    let p=if a<0.23{mix(base,dark,0.48)}else if a>0.76{mix(base,light,0.48)}else{base};
-    tint(p,variation(x,y,seed))
+    let (d,a)=patch(x,y,seed);
+    let p=if a<0.25{mix(base,dark,0.62)}else if a>0.72{mix(base,light,0.58)}else{base};
+    tint(p,variation(x,y,seed)/2+if d<1.4{4}else{0})
 }
 fn stone(x:i32,y:i32,seed:u32,p:Rgb)->[u8;4]{
     mineral(x,y,seed,p,p.map(|v|v.saturating_sub(30)),p.map(|v|v.saturating_add(25)))
@@ -31,12 +43,12 @@ fn soil(x:i32,y:i32,seed:u32,base:Rgb,pebble:Rgb)->[u8;4]{
     tint(p,variation(x,y,seed))
 }
 fn foliage(x:i32,y:i32,seed:u32,shade:Rgb,mid:Rgb,tip:Rgb)->[u8;4]{
-    let cx=(x+(y/4%2)*2)/4;let cy=y/4;
-    let a=h(cx,cy,seed);
-    let local=(x+(y/4%2)*2)%4;let yy=y%4;
-    // Leaf clusters have dark undersides, a central vein and highlighted tips.
-    let p=if yy==3||local==3&&yy>1{shade}else if local==1&&yy<=1||a>0.8{tip}else{mid};
-    tint(p,variation(x,y,seed)/2)
+    let (d,a)=patch(x,y,seed);
+    let base=if a<0.22 {mix(mid,shade,0.73)} else if a>0.72 {mix(mid,tip,0.78)} else {mid};
+    let micro=h(x,y,seed+41);
+    let p=if d<1.30&&micro>0.48 {mix(base,tip,0.50)}
+        else if micro<0.12 {mix(base,shade,0.48)}else{base};
+    tint(p,variation(x,y,seed)/3)
 }
 fn bark(x:i32,y:i32,seed:u32,base:Rgb,deep:Rgb,light:Rgb)->[u8;4]{
     let bend=((y/5)+(h(x/4,0,seed)*3.) as i32)%3;
@@ -123,20 +135,20 @@ fn icon(tile:usize,x:i32,y:i32)->[u8;4]{
 pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
     let s=tile as u32*37+17;
     match tile {
-        T_GRASS_TOP=>foliage(x,y,s,[59,98,45],[83,137,60],[110,157,70]),
-        T_DIRT=>soil(x,y,s,[120,83,54],[161,121,78]),
+        T_GRASS_TOP=>foliage(x,y,s,[60,104,44],[106,154,67],[132,180,83]),
+        T_DIRT=>soil(x,y,s,[124,85,55],[157,116,76]),
         T_GRASS_SIDE=>{
-            let edge=3+((h(x/2,1,87)*3.) as i32);
-            if y<edge{foliage(x,y,17,[59,98,45],[83,137,60],[110,157,70])}
+            let edge=3+((h(x,1,87)*3.) as i32)+if x%7==3{1}else{0};
+            if y<edge{foliage(x,y,17,[60,104,44],[106,154,67],[132,180,83])}
             else if y==edge{tint([120,83,54],-17)}
-            else{soil(x,y,91,[120,83,54],[161,121,78])}
+            else{soil(x,y,91,[124,85,55],[157,116,76])}
         }
         T_STONE=>stone(x,y,s,[124,129,128]),
         T_COBBLE=>cobbles(x,y,[116,121,119],s),
         T_SAND=>soil(x,y,s,[218,195,143],[232,213,167]),
         T_LOG_SIDE=>bark(x,y,s,[111,78,49],[70,48,32],[147,108,65]),
         T_LOG_TOP=>rings(x,y,[175,130,79],[90,62,38],[194,153,99]),
-        T_LEAVES=>foliage(x,y,s,[35,77,39],[60,115,52],[91,146,66]),
+        T_LEAVES=>foliage(x,y,s,[38,76,33],[65,118,46],[105,151,65]),
         T_PLANKS=>slats(x,y,[180,137,86],s),
         T_BRICKS=>masonry(x,y,[158,77,59],[98,92,83],8,4,s),
         T_BEDROCK=>cobbles(x,y,[65,72,75],s),
@@ -200,7 +212,10 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
 /// Original stationary, seamless rippled water texture. Low contrast and no temporal phase.
 pub fn water_pixel(x:i32,y:i32)->[u8;4]{
     let x=x.rem_euclid(16);let y=y.rem_euclid(16);
-    let bend=[0,1,1,2,2,1,1,0,0,-1,-1,-2,-2,-1,-1,0][x as usize];
-    let a=(y+bend).rem_euclid(8);
-    tint([64,137,164],if a==0{12}else if a==1{5}else if a==5{-9}else{0})
+    let bend=[0,0,1,2,2,2,1,0,0,-1,-2,-2,-1,-1,0,0][x as usize];
+    let broad=(y+bend).rem_euclid(8);
+    let fine=(x+2*y).rem_euclid(11);
+    let amount=if broad==0 && x.rem_euclid(8)<6 {13} else if broad==1 {4}
+        else if broad==5&&fine<6{-8}else{0};
+    tint([54,132,174],amount)
 }

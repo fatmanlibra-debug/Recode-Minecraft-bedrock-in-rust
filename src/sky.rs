@@ -76,6 +76,35 @@ fn star_mesh() -> Mesh {
     mesh
 }
 
+fn cloud_mesh(w:f32,d:f32)->Mesh{
+    // Three adjoining, non-overlapping rectangular lobes share a flat base.
+    // A single mesh keeps draw overhead low on mobile.
+    let mut pos=Vec::new();let mut nor=Vec::new();let mut uv=Vec::new();let mut col=Vec::new();let mut idx=Vec::new();
+    let faces=[
+        ([1.,0.,0.],[0.,1.,0.],[0.,0.,1.]),([-1.,0.,0.],[0.,0.,1.],[0.,1.,0.]),
+        ([0.,1.,0.],[0.,0.,1.],[1.,0.,0.]),([0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]),
+        ([0.,0.,1.],[1.,0.,0.],[0.,1.,0.]),([0.,0.,-1.],[0.,1.,0.],[1.,0.,0.])
+    ];
+    for (a,b,z0,z1) in [(-0.50,-0.20,-0.27,0.30),(-0.20,0.25,-0.50,0.50),(0.25,0.50,-0.10,0.35)]{
+        let lo=[a*w,0.,z0*d];let hi=[b*w,1.5,z1*d];
+        for (n,u,v) in faces {
+            let base=pos.len() as u32;
+            let shade=if n[1]>0.{1.0}else if n[1]<0.{0.8}else{0.9};
+            for (cu,cv) in [(0.,0.),(1.,0.),(1.,1.),(0.,1.)]{
+                let p:[f32;3]=std::array::from_fn(|i|lo[i]+(hi[i]-lo[i])*(f32::max(n[i],0.)+cu*u[i]+cv*v[i]));
+                pos.push(p);nor.push(n);uv.push([cu,cv]);col.push([shade,shade,shade,1.0]);
+            }
+            idx.extend([base,base+1,base+2,base,base+2,base+3]);
+        }
+    }
+    let mut mesh=Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION,pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL,nor);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0,uv);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR,col);
+    mesh.insert_indices(Indices::U32(idx));mesh
+}
+
 pub fn setup_sky(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -121,15 +150,17 @@ pub fn setup_sky(
         fog_enabled: false,
         ..default()
     });
-    for i in 0..(if config.graphics==0 {0} else {16}) {
-        let x = (hash2(i, 1, 7) - 0.5) * 400.0;
-        let z = (hash2(i, 2, 7) - 0.5) * 400.0;
-        let sx = 10.0 + hash2(i, 3, 7) * 18.0;
+    for i in 0..(if config.graphics==0 {8} else {16}) {
+        let angle=i as f32*2.399963;
+        let radius=28.0+hash2(i,1,7)*135.0;
+        let x=angle.cos()*radius;
+        let z=angle.sin()*radius;
+        let sx = 13.0 + hash2(i, 3, 7) * 20.0;
         let sz = 8.0 + hash2(i, 4, 7) * 12.0;
         commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(sx, 2.0, sz))),
+            Mesh3d(meshes.add(cloud_mesh(sx,sz))),
             MeshMaterial3d(cloud_mat.clone()),
-            Transform::from_xyz(x, 58.0, z),
+            Transform::from_xyz(x, 68.0, z),
             Cloud { speed: 0.35 + hash2(i, 5, 7) * 0.45 },
         ));
     }
@@ -167,7 +198,7 @@ pub fn update_sky(
     let dusk = (1.0 - elev.abs() / 0.28).clamp(0.0, 1.0);
     let night = 1.0 - day;
 
-    let day_col = Vec3::new(0.50, 0.70, 0.92);
+    let day_col = Vec3::new(0.50, 0.73, 0.96);
     let night_col = Vec3::new(0.025, 0.035, 0.075);
     let dusk_col = Vec3::new(0.90, 0.48, 0.30);
     let mut sky = night_col.lerp(day_col, day);
@@ -192,7 +223,7 @@ pub fn update_sky(
     let depth=(crate::world::SEA as f32+0.875-pt.translation.y).max(0.0);
     let underwater_far=(29.0-depth*0.45).max(15.0);
     // Keep nearby surfaces legible at night; darken farther terrain through fog.
-    let dry_start=end*(0.14+0.36*day);
+    let dry_start=end*(0.14+0.48*day);
     let start=dry_start+(1.5-dry_start)*transition.1;
     let far=end-4.0+(underwater_far-(end-4.0))* transition.1;
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);

@@ -23,7 +23,7 @@ pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
     {
         // Build and packaging select the same whitelisted package; the default is QA only.
-        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.clearwater09");
+        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.horizon010");
         PathBuf::from("/data/data").join(package).join("files")
     }
     #[cfg(not(target_os="android"))]

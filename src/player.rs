@@ -164,10 +164,10 @@ pub fn spawn_player(
         .spawn((
             Camera3d::default(),
             Msaa::Off,
-            // All lighting is baked, so skip tone mapping for exact, Minecraft-like colours.
+            // All lighting is baked, so skip tone mapping for consistent original texture colours.
             Tonemapping::None,
             Projection::Perspective(PerspectiveProjection {
-                fov: 72.0_f32.to_radians(),
+                fov: 62.0_f32.to_radians(),
                 near: 0.1,
                 far: 600.0,
                 ..default()

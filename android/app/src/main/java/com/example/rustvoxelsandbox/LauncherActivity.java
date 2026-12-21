@@ -134,7 +134,7 @@ public final class LauncherActivity extends Activity {
     }
     private String installedVersion() {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(Exception ignored){return "0.9.0";}
+        catch(Exception ignored){return "0.10.0";}
     }
     private TextView muted(LinearLayout root,String copy,int size){
         TextView v=label(copy,size);v.setTextColor(MUTED);root.addView(v);return v;
@@ -150,8 +150,8 @@ public final class LauncherActivity extends Activity {
         GradientDrawable fade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x10000000,0x30000000,0xee101820});
         shade.setBackground(fade);frame.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout copy=vertical();copy.setPadding(dp(16),dp(14),dp(16),dp(15));
-        TextView kicker=label("VERSION 0.9",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
-        TextView headline=heading(copy,"Clearwater",30);headline.setPadding(0,dp(1),0,dp(2));
+        TextView kicker=label("VERSION 0.10",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
+        TextView headline=heading(copy,"Horizon",30);headline.setPadding(0,dp(1),0,dp(2));
         TextView sub=label("A new look for every world.",14);sub.setTextColor(TEXT);copy.addView(sub);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         frame.addView(copy,pos);
@@ -269,9 +269,10 @@ public final class LauncherActivity extends Activity {
         packList=vertical();lockerPage.addView(packList);
 
         heading(versionsPage,"Installations",25);
-        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Clearwater "+installedVersion(),19);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Horizon "+installedVersion(),19);
         muted(currentCard,"Current edition • Classic, Frontier, Tides and Depths world generations are built in.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Clearwater 0.9.0","com.voxelwild.clearwater09",RELEASES+"/tag/voxelwild-clearwater-0.9.0-1","Previous visual release; export your worlds before restoring here.");
         editionCard(versionsPage,"Migration Preview 0.8.2","com.voxelwild.mobile.qa",RELEASES+"/tag/voxelwild-migration-0.8.2-3","Previous compatibility release.");
         editionCard(versionsPage,"Tides 0.8","com.voxelwild.tides08",TIDES_RELEASE,"Reefs, sea caves and aquatic life.");
         editionCard(versionsPage,"Frontier / original","com.voxelwild.game",FRONTIER_RELEASE,"Original standard package; may contain an earlier or later installed build.");
@@ -409,7 +410,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.9");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.10");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}

@@ -580,6 +580,37 @@ fn texture_pixel(config: &crate::launch::LaunchConfig, tile:usize, x:i32, y:i32)
     p
 }
 
+const HUD_TILE: usize=40;
+const HUD_GAP: usize=4;
+/// Renders a miniature orthographic cube into an opaque tile. No per-frame 3D
+/// preview scene or extra image handles; imported textures are respected.
+fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4]{
+    let n=HUD_TILE;
+    if x==0||y==0||x==n-1||y==n-1{return [105,117,112,255]}
+    if x==1||y==1||x==n-2||y==n-2{return [37,47,44,255]}
+    let bg=[48,57,53,255];
+    if b.is_item() {
+        if (7..33).contains(&x)&&(6..32).contains(&y){
+            return texture_pixel(config,b.tile(Face::Side),((x-7)*16/26) as i32,((y-6)*16/26) as i32)
+        }
+        return bg;
+    }
+    // Pixel centers map the three visible parallelograms to texture coordinates.
+    let fx=x as f32+0.5;let fy=y as f32+0.5;
+    let ax=(fx-20.0)/15.0;let ay=(fy-4.0)/7.5;
+    let (u,v)=((ay+ax)*0.5,(ay-ax)*0.5);
+    let sample=|face:Face,u:f32,v:f32,shade:f32| {
+        let mut c=texture_pixel(config,b.tile(face),(u*16.).floor().clamp(0.,15.) as i32,(v*16.).floor().clamp(0.,15.) as i32);
+        for k in 0..3{c[k]=(c[k] as f32*shade).round() as u8;}c
+    };
+    if (0.0..1.0).contains(&u)&&(0.0..1.0).contains(&v){return sample(Face::Top,u,v,1.0)}
+    let side_y=fy-(11.5+(1.-ax.abs())*7.5);
+    if ax.abs()<1.0&&(0.0..15.0).contains(&side_y) {
+        return sample(Face::Side,if ax<0.{1.+ax}else{ax},side_y/15.,if ax<0.{0.80}else{0.63})
+    }
+    bg
+}
+
 #[derive(Resource)]
 pub struct Atlas {
     pub image: Handle<Image>,
@@ -618,14 +649,12 @@ pub fn setup_atlas(
     // One immutable precomposed strip per hotbar page. No per-slot image bind groups.
     let mut hud_pages=Vec::with_capacity(PAGE_COUNT);
     for page in 0..PAGE_COUNT {
-        let (w,h)=(9*20+8*2,20);
+        let (w,h)=(9*HUD_TILE+8*HUD_GAP,HUD_TILE);
         let mut pixels=vec![0u8;w*h*4];
         for (slot,block) in HOTBAR[page*9..page*9+9].iter().enumerate(){
-            for y in 0..20 {for x in 0..20 {
-                let p=if x==0||y==0||x==19||y==19 {[68,82,85,255]}
-                    else if x==1||y==1||x==18||y==18 {[25,35,39,255]}
-                    else {texture_pixel(&config,block.tile(Face::Side),(x-2) as i32,(y-2) as i32)};
-                let i=(y*w+slot*22+x)*4;pixels[i..i+4].copy_from_slice(&p);
+            for y in 0..HUD_TILE {for x in 0..HUD_TILE {
+                let p=hud_pixel(&config,*block,x,y);
+                let i=(y*w+slot*(HUD_TILE+HUD_GAP)+x)*4;pixels[i..i+4].copy_from_slice(&p);
             }}
         }
         hud_pages.push(images.add(make_image(pixels,w,h,1,ImageSampler::nearest())));
@@ -729,6 +758,20 @@ mod atlas_tests{
         for x in -16..32{for y in -16..32{
             assert_eq!(crate::texture_art::water_pixel(x,y),crate::texture_art::water_pixel(x+16,y+16));
         }}
+    }
+    #[test] fn inventory_cubes_are_distinct_with_opaque_shaded_faces(){
+        let c=crate::launch::LaunchConfig::default();
+        let icons:std::collections::HashSet<_>=HOTBAR.iter().map(|&b| {
+            let mut pixels=Vec::new();
+            for y in 0..HUD_TILE {for x in 0..HUD_TILE {
+                let p=hud_pixel(&c,b,x,y);assert_eq!(p[3],255);pixels.push(p);
+            }}
+            pixels
+        }).collect();
+        assert_eq!(icons.len(),HOTBAR.len());
+        let grass=hud_pixel(&c,Block::Grass,20,12);
+        assert!(grass[1]>grass[0]&&grass[1]>grass[2]);
+        assert_ne!(hud_pixel(&c,Block::Stone,10,20),hud_pixel(&c,Block::Stone,30,20));
     }
     #[test] fn all_ids_tiles_and_pages_are_consistent(){
         assert!(ATLAS_COLS*CELL<=2048 && ATLAS_ROWS*CELL<=2048);
