@@ -271,9 +271,17 @@ slot=(x1-x0)/9.8
 print(round(x0+2.7*slot),round((y0+y1)/2))
 PY_TAP
 )
-adb shell input tap "$TX" "$TY"
-sleep 2
-require_game_foreground held-item-change
+# A zero-duration adb tap can start and finish between slow emulator frames.
+# Hold inside the slot long enough to register, and verify actual engine input.
+# Retry only if the input was missed; the existing image-difference gate is unchanged.
+for attempt in 1 2 3; do
+  adb shell input swipe "$TX" "$TY" "$TX" "$TY" 250
+  sleep 2
+  require_game_foreground held-item-change
+  adb logcat -d > surface-logcat.txt
+  if grep -q 'HOMESTEAD_SLOT 0 2' surface-logcat.txt; then break; fi
+done
+grep -q 'HOMESTEAD_SLOT 0 2' surface-logcat.txt
 adb exec-out screencap -p > surface-held-selected.png
 
 # Identical camera, terrain, and initial block selection at night.
@@ -302,10 +310,10 @@ rows=re.findall(r'ARCHIPELAGO_PICKER (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d
 print(*[round(float(v)) for v in [r for r in rows if (int(r[0]),int(r[1]))==(w,h)][-1][2:]])
 PY_TAP
 )
-adb shell input tap "$BX" "$BY"
+adb shell input swipe "$BX" "$BY" "$BX" "$BY" 250
 sleep 1
 adb exec-out screencap -p > catalog-screenshot.png
-adb shell input tap "$PX" "$PY"
+adb shell input swipe "$PX" "$PY" "$PX" "$PY" 250
 sleep 2
 adb logcat -d > night-logcat.txt
 grep -q 'ARCHIPELAGO_PAGE 10' night-logcat.txt

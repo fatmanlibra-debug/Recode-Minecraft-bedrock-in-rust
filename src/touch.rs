@@ -72,6 +72,7 @@ pub fn touch_input(
             Role::Sprint
         } else if let Some(i) = layout.slots.iter().position(|r| r.contains(p)) {
             hotbar.select(i);
+            info!("HOMESTEAD_SLOT {} {}",hotbar.page,i);
             Role::Ignore
         } else if p.x < layout.w * 0.40 && p.y > layout.h * 0.2 {
             if stick_taken {Role::Ignore} else {Role::Stick(p)}
@@ -119,6 +120,14 @@ pub fn touch_input(
         if let Some(Role::Look { start, moved, held, .. }) = state.roles.get(&t.id()) {
             if !*held && *moved < TAP_SLOP && now - *start < 0.35 {
                 input.place = true;
+            }
+        } else if !state.roles.contains_key(&t.id()) && !hotbar.catalog_open
+            && (t.position()-t.start_position()).length()<TAP_SLOP {
+            // Some Android event batches finish a quick tap before the next frame.
+            // Recover only a short touch that began and ended in the same slot.
+            // Never reinterpret a recognized movement, look, or catalog touch.
+            if let Some(i)=layout.slots.iter().position(|r|r.contains(t.position())&&r.contains(t.start_position())){
+                hotbar.select(i);info!("HOMESTEAD_SLOT {} {}",hotbar.page,i);
             }
         }
         state.roles.remove(&t.id());
