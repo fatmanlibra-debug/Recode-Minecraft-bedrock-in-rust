@@ -371,7 +371,7 @@ pub fn update_hud(
                 if text.0!=line{text.0=line;}
             }}
             HudPart::VitalText(i)=>{
-                let line=if hotbar.survival{format!("{} {:.0}",["HP","Food","Air"][*i],values[*i])}else{String::new()};
+                let line=if hotbar.survival{format!("{} {:.0}",["HP","Food","Air"][i],values[i])}else{String::new()};
                 if text.0!=line{text.0=line;}
             }
             HudPart::RecipeInfo => {

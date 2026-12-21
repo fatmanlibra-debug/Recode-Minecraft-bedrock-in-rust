@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::asset::RenderAssetUsages;
 
-use crate::blocks::{hash2, Block};
+use crate::blocks::hash2;
 use crate::player::{Player, Underwater};
 use crate::world::{RenderDist, VoxelWorld};
 
@@ -79,7 +79,7 @@ fn star_mesh() -> Mesh {
 fn cloud_mesh(w:f32,d:f32)->Mesh{
     // Three adjoining, non-overlapping rectangular lobes share a flat base.
     // A single mesh keeps draw overhead low on mobile.
-    let mut pos=Vec::new();let mut nor=Vec::new();let mut uv=Vec::new();let mut col=Vec::new();let mut idx=Vec::new();
+    let mut pos:Vec<[f32;3]>=Vec::new();let mut nor:Vec<[f32;3]>=Vec::new();let mut uv:Vec<[f32;2]>=Vec::new();let mut col:Vec<[f32;4]>=Vec::new();let mut idx:Vec<u32>=Vec::new();
     let faces=[
         ([1.,0.,0.],[0.,1.,0.],[0.,0.,1.]),([-1.,0.,0.],[0.,0.,1.],[0.,1.,0.]),
         ([0.,1.,0.],[0.,0.,1.],[1.,0.,0.]),([0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]),
