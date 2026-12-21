@@ -4,20 +4,17 @@
 
 This roadmap is a planning estimate dated December 2026. Dates are targets, not promises. A milestone only counts as complete when the relevant build, launch, gameplay and save checks pass. If work slips, stability takes priority over a calendar date.
 
-## Current baseline — 0.5.0 prototype
+## Current baseline — Tides 0.8.0
 
-Present in the source:
-- Rust + Bevy 0.15 application.
-- Procedural plains, forest and desert terrain.
-- 16×16 horizontal chunks, 64-block vertical range, asynchronous generation/meshing work.
-- Grass, dirt, stone, cobblestone, sand, logs, leaves, planks, bricks, water, bedrock, snow, coal and iron.
-- Basic first-person movement, flying, block placement and breaking.
-- Android touch controls and a nine-slot hotbar.
-- Local persistence for player-made block edits.
-- Rhai startup scripts and initial block metadata registration.
-- Android ARM64 packaging and emulator launch smoke tests.
+Released for Android in standard and independently installable editions; Linux and Windows compiled and passed 19 core tests each. Features include:
+- Three versioned terrain generators and five new ocean habitats.
+- 63 selectable block/item types, seven hotbar pages and 41 built-in recipes.
+- Waterlogged plants, procedural wrecks and ruins, four marine creature species.
+- Diving, breathing equipment, fishing, rafting, sponge drainage, hunger and health.
+- Six local world slots, pack locker, generation selection and export/restore.
+- Safe graphics, stable opaque water and merged liquid faces, independent HUD icons.
 
-Not yet complete: a full inventory/crafting/survival loop, creatures, multiplayer, production-ready mod API, universal Bedrock pack support, published Linux build, published Windows build, and physical-device validation across a device matrix.
+Remaining: stable private APK signing for seamless upgrades, physical Android 17/Galaxy A16 QA, complete tool/durability and inventory systems, global fluid simulation, broader mod support, native desktop installers and multiplayer.
 
 ## Target timeline
 

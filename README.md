@@ -4,6 +4,12 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
+## Tides 0.8.0 — released (build 62)
+
+Tides introduces five marine habitats, 27 new block and item types (63 total selectable slots), 41 built-in recipes, four marine creature species, fishing, rafts, diving equipment, sponges, waterlogged plants, procedural wrecks and ruins, and a direct reef expedition option. Blocks and terrain generators from older saves remain stable. See the [Tides guide](TIDES.md) for the full feature and crafting reference.
+
+**Recommended for existing Frontier users:** [Tides independent APK](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-tides-isolated-0.8/voxelwild-tides-0.8-isolated.apk). Android signing certificates differ between the published Frontier and standard Tides APKs. The independent package avoids deleting existing apps or worlds. The coexistence tests on API 33 and 35 confirmed both packages remained installed and Frontier's test file remained unchanged. Export and restore worlds if you want to copy them into Tides.
+
 ## Frontier 0.7.0 — released (build 61)
 
 Android launcher Play / Locker / Versions, three instant built-in packs, imported supported data recipes and PNG block textures, isolated Classic 0.6 edition, six local worlds, legacy/new terrain generation, 36 placeable blocks across four pages, nine biome types including broad oceans, food, oxygen, health, fall damage and 21 built-in recipes. New worlds default to Survival. Safe rendering uses independent HUD icon textures, flat opaque water and reduced rendering effects; physical Galaxy A16 testing is still required. See [launcher and pack compatibility](LAUNCHER.md).
@@ -22,23 +28,23 @@ Install note: Android may ask you to allow installs from your browser or file ma
 
 ### Desktop
 - WASD: move
-- Space / Left Shift: rise / descend while flying
+- Space / Left Shift: rise / descend while swimming or flying
 - F: toggle flying
 - E / middle click: place; left click: break or attack; right drag: look
-- Q: switch block page; R: next recipe; C: craft; H: eat berries
+- Q: switch block page; R: next recipe; C: craft; H: eat food; G: use selected raft or fishing rod
 - F5: save
 
 ### Touch
 - Drag left side: move
 - Drag right side: look
 - Tap the look zone: place; hold: break or attack
-- BLOCKS: switch page; RECIPE: cycle recipes; MAKE: craft; EAT: eat berries
+- BLOCKS: switch page; RECIPE: cycle recipes; MAKE: craft; EAT: eat food; USE: deploy raft or cast a fishing rod; DOWN: dive
 
 Touch controls are still being refined.
 
 ## Roadmap
 
-The following milestones describe the next work on the original sandbox. Partial implementations in 0.7 are called out; unfinished work is not presented as a released feature.
+The following milestones describe the next work on the original sandbox after Tides. Partial implementations in 0.7 are called out; unfinished work is not presented as a released feature.
 
 ### World and terrain
 - [ ] Editable chunk palette and persistent block changes
@@ -83,6 +89,8 @@ The following milestones describe the next work on the original sandbox. Partial
 See [ANDROID_BUILD.md](ANDROID_BUILD.md) for Android build instructions.
 
 ## Project status and honesty
+
+Tides build 62 passed [the Android test and publication workflow](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/actions/runs/50670412401), including the 19 Rust unit tests, normal gameplay startup, reef expedition startup, and movement on API 33 and 35. Linux and Windows builds and all 19 unit tests passed. [The separate-install build](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/actions/runs/50670989689) passed coexistence and both emulator gates. Four sampled frames per scenario and emulator had zero change inside the opaque hotbar slot interiors; this does not establish that all flickering is fixed. Both APKs are approximately 32.35 MB.
 
 The Frontier 0.7 and Classic 0.6 Android APKs both passed API 33 and API 35 emulator smoke tests. Frontier tests activated a pack, verified Survival and generator settings, launched gameplay and captured four stationary frames per emulator. The sampled hotbar region was unchanged in those frames. Linux and Windows checks and unit tests passed. The Android build and emulator smoke tests run in GitHub Actions. Emulator success is not a substitute for testing on physical phones. In particular, performance and compatibility on the Samsung Galaxy A16 5G still need real-device verification.
 

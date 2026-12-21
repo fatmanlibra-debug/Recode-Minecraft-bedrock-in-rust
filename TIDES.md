@@ -48,3 +48,7 @@ The Android build is configured to publish only after Rust unit tests and both A
 ## Boundaries
 
 Tides has original art and creatures, not assets or executable versions from another game. Water refills locally when adjacent blocks are harvested; there is no global fluid simulation or flowing-water physics. Fishing is timed rather than a rod-and-line physics simulation. The raft is a single-player surface travel mode. Full Bedrock addon APIs, online multiplayer, dynamic lighting and transparent water are outside this release.
+
+## Verified release
+
+Both the [standard APK (build 62)](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-build-62) and the [independent APK](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-tides-isolated-0.8) are published. For a phone with Frontier installed, choose the separate APK: the certificate fingerprints of the standard and Frontier APKs differ. Both coexistence tests preserved a Frontier data sentinel and both installations. Linux and Windows each passed all 19 tests; the standard Android workflow gated publication on the same core tests and both emulator tests. Physical Android 17 and device-specific rendering remain unverified.

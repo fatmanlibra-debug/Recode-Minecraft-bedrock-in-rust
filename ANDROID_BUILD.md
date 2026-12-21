@@ -43,3 +43,9 @@ The automated emulator tests are useful startup checks, but do not guarantee beh
 ## Website
 
 The public website is deployed from the `docs/` directory using GitHub Pages. If Pages has not previously been enabled for this repository, set **Settings → Pages → Build and deployment → Source: GitHub Actions** once.
+
+## Tides release verification and signing
+
+The 0.8 build workflow publishes a numbered tag from main only after Rust core tests plus Android API 33 and 35 land and reef smoke tests. Both Tides release APKs are around 32.35 MB and under the 2 GB limit. The [independent package workflow](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/actions/runs/50670989689) tested co-installation with Frontier. Do not uninstall the existing app just to force a signature-mismatched update. A persistent private release signing key is a future engineering requirement; do not publish a private key in the repository.
+
+Official project site: https://voxelwild.evenhoneydew4.chatgpt.site
