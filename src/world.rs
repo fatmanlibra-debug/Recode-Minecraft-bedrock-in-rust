@@ -724,7 +724,7 @@ fn merge_water_tops(pad:&Padded,buf:&mut Buf) {
             let x0=x as f32;let x1=(x+w) as f32;let z0=z as f32;let z1=(z+d) as f32;let h=y as f32+0.875;
             let base=buf.pos.len() as u32;
             for p in [[x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0]] {
-                buf.pos.push(p);buf.nor.push([0.0,1.0,0.0]);buf.uv.push([0.0,0.0]);buf.col.push([1.0;4]);
+                buf.pos.push(p);buf.nor.push([0.0,1.0,0.0]);buf.uv.push([p[0]*0.25,p[2]*0.25]);buf.col.push([1.0;4]);
             }
             buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
         }}
@@ -799,7 +799,10 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         let (tx, ty) = face_uv(*face, u, *cu, *cv);
                         buf.pos.push(p);
                         buf.nor.push([n[0] as f32, n[1] as f32, n[2] as f32]);
-                        buf.uv.push(tile_uv(tile, tx, ty));
+                        buf.uv.push(if is_water {
+                            // Chunk width is a multiple of the repeat period, so seams align.
+                            if n[0]!=0 {[p[2]*0.25,p[1]*0.25]}else if n[2]!=0 {[p[0]*0.25,p[1]*0.25]}else{[p[0]*0.25,p[2]*0.25]}
+                        }else{tile_uv(tile, tx, ty)});
                         let l = if is_water {0.82+0.18*shade} else if b.is_luminous() {1.0} else {shade * aos[k] * sky};
                         // Baked, static depth attenuation for immersed surfaces.
                         if !is_water && nb.is_water() {
@@ -1035,7 +1038,8 @@ pub fn stream_chunks(
     }
 
     // 5. Apply finished meshes (a couple per frame keeps uploads smooth).
-    let keys: Vec<IVec2> = st.mesh.keys().cloned().collect();
+    let mut keys: Vec<IVec2> = st.mesh.keys().cloned().collect();
+    keys.sort_by_key(|c|((*c-pc).length_squared(),c.x,c.y));
     let mut applied = 0;
     for c in keys {
         if applied >= MAX_APPLY_PER_FRAME {
@@ -1190,6 +1194,7 @@ mod tides_tests {
         w.chunks.insert(IVec2::ZERO,data);
         let p=Padded::build(&w,IVec2::ZERO);let mut b=Buf::new();merge_water_tops(&p,&mut b);
         assert_eq!(b.pos.len(),4);assert_eq!(b.idx.len(),6);
+        assert_eq!(b.uv,vec![[0.,0.],[0.,4.],[4.,4.],[4.,0.]]);
     }
     #[test]
     fn aquatic_edits_survive_regeneration_on_negative_chunk_boundary(){

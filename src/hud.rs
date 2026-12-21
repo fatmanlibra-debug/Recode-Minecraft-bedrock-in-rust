@@ -4,7 +4,9 @@ use bevy::ecs::change_detection::Mut;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::blocks::{Atlas, Face, HOTBAR, PAGE_COUNT};
+use crate::blocks::{Atlas, HOTBAR, PAGE_COUNT};
+use bevy::render::camera::ClearColorConfig;
+use bevy::ui::IsDefaultUiCamera;
 use crate::player::{Hotbar, Player};
 use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
@@ -29,8 +31,8 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(w: f32, h: f32) -> Self {
-        let slot = (h * 0.11).clamp(24.0, 64.0).min(((w - 48.0) / 9.0).max(12.0));
-        let gap = 4.0;
+        let slot = (h * 0.11).clamp(24.0,64.0).min(((w-24.0)/9.8).max(12.0));
+        let gap = slot * 0.10;
         let total = 9.0 * slot + 8.0 * gap;
         let left = (w - total) / 2.0;
         let top = h - slot - 10.0;
@@ -65,7 +67,8 @@ impl Layout {
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
-    Slot(usize),
+    HotbarStrip,
+    HotbarSelection,
     Count(usize),
     Page,
     Craft,
@@ -87,7 +90,7 @@ pub enum HudPart {
 }
 
 #[derive(Component)]
-pub struct HudIcon(usize);
+pub struct HudStrip;
 
 fn button(commands: &mut Commands, part: HudPart, label: &str) {
     commands
@@ -123,37 +126,34 @@ fn text_node(commands: &mut Commands, part: HudPart, size: f32, text: &str) {
             position_type: PositionType::Absolute,
             ..default()
         },
-        GlobalZIndex(10),
+        GlobalZIndex(30),
         part,
     ));
 }
 
 pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
-    for (i, block) in HOTBAR.iter().take(9).enumerate() {
-        commands
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    border: UiRect::all(Val::Px(3.0)),
-                    padding: UiRect::all(Val::Px(4.0)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.095, 0.12, 0.13)),
-                BorderColor(Color::srgb(0.31,0.38,0.38)),
-                HudPart::Slot(i),
-            ))
-            .with_children(|p| {
-                p.spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        ..default()
-                    },
-                    ImageNode::new(atlas.ui_tiles[block.tile(Face::Side)].clone()),
-                    HudIcon(i),
-                ));
-            });
-    }
+    // A dedicated overlay view loads the already rendered scene, rather than sharing
+    // the 3D camera's render graph and depth/mesh processing.
+    info!("CLEARWATER_HUD immutable strips={} overlay camera=2d",PAGE_COUNT);
+    commands.spawn((
+        Camera2d,
+        Camera {order:1,clear_color:ClearColorConfig::None,..default()},
+        IsDefaultUiCamera,
+        Msaa::Off,
+    ));
+    commands.spawn((
+        Node {position_type:PositionType::Absolute,..default()},
+        ImageNode::new(atlas.hud_pages[0].clone()),
+        GlobalZIndex(20),
+        HudPart::HotbarStrip,HudStrip,
+    ));
+    commands.spawn((
+        Node {position_type:PositionType::Absolute,border:UiRect::all(Val::Px(2.0)),..default()},
+        BorderColor(Color::srgb(0.93,0.83,0.56)),
+        BackgroundColor(Color::NONE),
+        GlobalZIndex(21),
+        HudPart::HotbarSelection,
+    ));
     for i in 0..9 { text_node(&mut commands,HudPart::Count(i),13.0,""); }
     button(&mut commands,HudPart::Page,"BLOCKS");
     button(&mut commands,HudPart::Craft,"MAKE");
@@ -172,7 +172,8 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
                 position_type: PositionType::Absolute,
                 ..default()
             },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+            BackgroundColor(Color::srgb(0.91,0.93,0.92)),
+            GlobalZIndex(12),
             part,
         ));
     }
@@ -211,14 +212,6 @@ fn set_bg(bg: Option<Mut<BackgroundColor>>, color: Color) {
     }
 }
 
-fn set_border(border: Option<Mut<BorderColor>>, color: Color) {
-    if let Some(mut b) = border {
-        if b.0 != color {
-            b.0 = color;
-        }
-    }
-}
-
 pub fn update_hud(
     time: Res<Time>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -229,15 +222,15 @@ pub fn update_hud(
     world:Res<crate::world::VoxelWorld>,
     vitals: Res<crate::survival::Vitals>,
     protection: Res<crate::save::SaveProtection>,
-    mut icons: Query<(&HudIcon, &mut ImageNode)>,
+    mut strip: Query<&mut ImageNode,With<HudStrip>>,
     player: Query<(&Transform, &Player)>,
     mut fps: Local<f32>,
     mut debug_timer: Local<f32>,
+    mut logged_size: Local<(u32,u32)>,
     mut nodes: Query<(
         &HudPart,
         &mut Node,
         Option<&mut BackgroundColor>,
-        Option<&mut BorderColor>,
         Option<&mut Visibility>,
     )>,
     mut texts: Query<(&HudPart, &mut Text, &mut TextColor)>,
@@ -245,6 +238,12 @@ pub fn update_hud(
     let Ok(window) = windows.get_single() else { return; };
     let layout = Layout::new(window.width(), window.height());
     let (w, h) = (layout.w, layout.h);
+    let size=(window.physical_width(),window.physical_height());
+    if *logged_size!=size {
+        *logged_size=size;let scale=window.scale_factor();
+        info!("CLEARWATER_HUD_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
+            layout.slots[0].min.x*scale,layout.slots[0].min.y*scale,layout.slots[8].max.x*scale,layout.slots[8].max.y*scale);
+    }
     let (pos, flying, rafting) = player
         .get_single()
         .map(|(t, p)| (t.translation, p.flying,p.rafting))
@@ -256,24 +255,15 @@ pub fn update_hud(
         hotbar.label_timer = (hotbar.label_timer - dt).max(0.0);
     }
 
-    for (icon, mut image) in &mut icons {
-        let handle=&atlas.ui_tiles[HOTBAR[hotbar.page*9+icon.0].tile(Face::Side)];
-        if image.image!=*handle {image.image=handle.clone();}
+    if let Ok(mut image)=strip.get_single_mut(){
+        let handle=&atlas.hud_pages[hotbar.page.min(PAGE_COUNT-1)];
+        if image.image!=*handle{image.image=handle.clone();}
     }
     let idle_stick = Vec2::new(w * 0.13, h * 0.70);
-    for (part, mut node, bg, border, vis) in &mut nodes {
+    for (part, mut node, bg, vis) in &mut nodes {
         match *part {
-            HudPart::Slot(i) => {
-                place(&mut node, layout.slots[i]);
-                set_border(
-                    border,
-                    if hotbar.selected == i {
-                        Color::WHITE
-                    } else {
-                        Color::srgba(0.3, 0.3, 0.3, 0.9)
-                    },
-                );
-            }
+            HudPart::HotbarStrip=>place(&mut node,Rect::new(layout.slots[0].min.x,layout.slots[0].min.y,layout.slots[8].max.x,layout.slots[8].max.y)),
+            HudPart::HotbarSelection=>place(&mut node,layout.slots[hotbar.selected.min(8)]),
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x,r.max.y-16.0,r.max.x,r.max.y)); }
             HudPart::Page => place(&mut node,layout.page),
             HudPart::Action=>place(&mut node,layout.action),

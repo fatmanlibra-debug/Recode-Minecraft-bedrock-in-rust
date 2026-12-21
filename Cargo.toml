@@ -1,6 +1,6 @@
 [package]
 name = "bedrock-rust-engine"
-version = "0.8.2"
+version = "0.9.0"
 edition = "2021"
 description = "Voxelwild — an original cross-platform Rust voxel sandbox"
 license = "MIT"

@@ -1,4 +1,5 @@
 mod blocks;
+mod texture_art;
 mod launch;
 mod marine;
 mod survival;
@@ -12,6 +13,8 @@ mod world;
 
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
+use bevy::pbr::PbrPlugin;
+use bevy::render::RenderPlugin;
 use mods::{ModRegistry, ModsPlugin};
 
 #[cfg_attr(target_os = "android", bevy_main)]
@@ -25,12 +28,23 @@ fn main() {
                     primary_window: Some(Window {
                         title: "Voxelwild".into(),
                         resolution: WindowResolution::new(1280.0, 720.0),
-                        present_mode: PresentMode::AutoVsync,
+                        present_mode: PresentMode::Fifo,
                         ..default()
                     }),
                     ..default()
                 })
-                .set(ImagePlugin::default_nearest()),
+                .set(ImagePlugin::default_nearest())
+                .set(PbrPlugin {
+                    // Mobile Vulkan drivers have exhibited intermittent GPU instance-buffer faults.
+                    // All scene meshes use CPU preparation on Android; no GPU-driven indirect geometry.
+                    use_gpu_instance_buffer_builder: !cfg!(target_os = "android"),
+                    prepass_enabled: false,
+                    add_default_deferred_lighting_plugin: false,
+                })
+                .set(RenderPlugin {
+                    synchronous_pipeline_compilation: cfg!(target_os = "android"),
+                    ..default()
+                }),
         )
         .init_resource::<ModRegistry>()
         .add_plugins(ModsPlugin)
@@ -67,6 +81,8 @@ fn main() {
                 survival::tick,
                 player::block_interaction,
                 world::stream_chunks,
+                sky::update_sky,
+                hud::update_hud,
             )
                 .chain(),
         )
@@ -78,8 +94,6 @@ fn main() {
                 marine::update_models,
                 world::adapt_render_distance.run_if(|c: Res<launch::LaunchConfig>| c.graphics == 2),
                 player::draw_selection.run_if(|c: Res<launch::LaunchConfig>| c.graphics != 0),
-                sky::update_sky,
-                hud::update_hud,
                 save::autosave,
             ),
         )

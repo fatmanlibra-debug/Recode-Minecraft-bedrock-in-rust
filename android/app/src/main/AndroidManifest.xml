@@ -9,6 +9,7 @@
         <package android:name="com.voxelwild.depthspreview" />
         <package android:name="com.voxelwild.mobile" />
         <package android:name="com.voxelwild.mobile.qa" />
+        <package android:name="com.voxelwild.clearwater09" />
     </queries>
     <application
         android:allowBackup="false"

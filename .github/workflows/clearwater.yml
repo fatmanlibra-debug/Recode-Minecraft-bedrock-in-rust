@@ -1,0 +1,223 @@
+name: Clearwater 0.9 - visual regression and release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [clearwater-v090]
+    paths:
+      - "src/**"
+      - "android/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - ".github/workflows/clearwater.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tides-core
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libudev-dev libgl1-mesa-dev
+      - run: cargo test --lib
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.clearwater09
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Package libc++_shared.so
+        run: |
+          SYSROOT="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SYSROOT/x86_64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86_64/
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build same-certificate upgrade pair
+        working-directory: android
+        run: |
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.clearwater09 -PvoxelwildVersionCode=10 -PvoxelwildVersionName=0.9.0-base
+          mkdir -p ../apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/qa-baseline.apk
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.clearwater09 -PvoxelwildVersionCode=11 -PvoxelwildVersionName=0.9.0
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-clearwater-0.9.0.apk
+
+      - name: Verify signatures, package, increasing code and size
+        run: |
+          TOOL=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          AAPT=$(dirname "$TOOL")/aapt
+          for apk in apk/*.apk; do
+            "$TOOL" verify --print-certs "$apk"
+            test "$(stat -c%s "$apk")" -lt 2000000000
+          done
+          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
+          [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]
+          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-clearwater-0.9.0.apk)"
+          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.clearwater09' versionCode='10'"
+          "$AAPT" dump badging apk/voxelwild-clearwater-0.9.0.apk | grep "^package: name='com.voxelwild.clearwater09' versionCode='11'"
+          cd apk; sha256sum voxelwild-clearwater-0.9.0.apk > SHA256SUMS.txt
+
+      - name: Upload test pair
+        uses: actions/upload-artifact@v4
+        with:
+          name: clearwater-qa-pair
+          path: apk/
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-test:
+    name: Emulator smoke test (API ${{ matrix.api-level }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 31
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 35]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: clearwater-qa-pair
+          path: apk
+
+      - name: Download previously released editions for coexistence testing
+        run: |
+          mkdir -p legacy
+          curl --fail --location --retry 3 "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-build-61/voxelwild-android.apk" -o legacy/frontier.apk
+          curl --fail --location --retry 3 "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-tides-isolated-0.8/voxelwild-tides-0.8-isolated.apk" -o legacy/tides.apk
+
+          curl --fail --location --retry 3 "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-migration-0.8.2-3/voxelwild-migration-0.8.2.apk" -o legacy/migration.apk
+
+      - name: Install frame analysis dependency
+        run: python3 -m pip install --quiet pillow
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ./scripts/verify-clearwater.sh apk/qa-baseline.apk apk/voxelwild-clearwater-0.9.0.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk
+
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output-api-${{ matrix.api-level }}
+          path: |
+            launcher-screenshot.png
+            worlds-screenshot.png
+            surface-*.png
+            surface-logcat.txt
+            locker-screenshot.png
+            versions-screenshot.png
+            launch-profile.txt
+            stationary-*.png
+            smoke-screenshot.png
+            smoke-logcat.txt
+            reef-*.png
+            reef-profile.txt
+            reef-logcat.txt
+          if-no-files-found: ignore
+
+  publish-clearwater:
+    name: Publish Clearwater preview after visual checks
+    needs: [build, core-tests, smoke-test]
+    if: github.ref == 'refs/heads/clearwater-v090'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: clearwater-qa-pair
+          path: apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild 0.9.0 — Clearwater
+          tag_name: voxelwild-clearwater-0.9.0-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          body: |
+            Major visual overhaul of Voxelwild: original block and item textures, immutable water material, repeat-filtered liquid surfaces, dedicated HUD overlay with precomposed hotbar pages, Android CPU mesh preparation and a redesigned launcher.
+            Android 13/15 emulator checks include same-certificate QA upgrade, older app coexistence, real game launch, reef expedition, and multi-frame hotbar/scene regression checks.
+            Installs separately as com.voxelwild.clearwater09; the existing 0.8.2 installation is preserved. Export/restore world backups via Worlds.
+            Preview signing is temporary. Do not uninstall legacy editions. Permanent signing requires the owner-managed configuration in SIGNING.md.
+            Physical-device flashing remains to be verified; sampled emulator frames cannot certify photosensitivity safety.
+          files: |
+            apk/voxelwild-clearwater-0.9.0.apk
+            apk/SHA256SUMS.txt

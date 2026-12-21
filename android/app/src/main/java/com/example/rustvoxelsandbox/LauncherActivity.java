@@ -40,19 +40,19 @@ public final class LauncherActivity extends Activity {
     private static final String RELEASES = "https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases";
     private SharedPreferences prefs;
     private Spinner worlds, modes, graphics, generation, packFilter;
-    private LinearLayout playPage, lockerPage, versionsPage, packList;
+    private LinearLayout playPage, worldsPage, lockerPage, versionsPage, packList, launchDock, worldList;
     private ScrollView scroll;
-    private Button playTab,lockerTab,versionsTab;
+    private Button playTab,worldsTab,lockerTab,versionsTab;
     private boolean busy=false;
     private int activeTab=0;
     private static final String LEGACY_PACKAGE="com.voxelwild.legacy06";
     private static final String LEGACY="https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6";
-    private static final int INK=0xff0c171b, PANEL=0xff17282d, EDGE=0xff345158, TEXT=0xfff0f6f3, MUTED=0xffb4c9c8, ACCENT=0xffa0e3d8;
+    private static final int INK=0xff11161c, PANEL=0xff1c242d, EDGE=0xff37444f, TEXT=0xfff4f5f4, MUTED=0xffaebbc4, ACCENT=0xffe4bd75;
     private static final String[] GENERATIONS={"Classic","Frontier","Tides","Depths"};
     private static final String TIDES_RELEASE=RELEASES+"/tag/voxelwild-tides-isolated-0.8";
     private static final String FRONTIER_RELEASE=RELEASES+"/tag/voxelwild-build-61";
     private EditText name, seed;
-    private TextView details, status, worldSummary, packSummary;
+    private TextView details, status, worldSummary, packSummary, dockInfo;
     private boolean rebuildingWorlds=false;
     private Button play, expedition;
     private int current = 0;
@@ -97,7 +97,7 @@ public final class LauncherActivity extends Activity {
     }
     private LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout card(LinearLayout parent){
-        LinearLayout v=vertical();v.setBackground(background(PANEL,EDGE,16));v.setPadding(dp(14),dp(12),dp(14),dp(14));
+        LinearLayout v=vertical();v.setBackground(background(PANEL,EDGE,10));v.setPadding(dp(14),dp(12),dp(14),dp(14));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(10),0,dp(3));parent.addView(v,lp);return v;
     }
     private Spinner spinner(LinearLayout root,String[] items){
@@ -109,32 +109,68 @@ public final class LauncherActivity extends Activity {
         EditText v=new EditText(this);v.setSingleLine();v.setHint(hint);v.setTextColor(TEXT);v.setHintTextColor(MUTED);v.setMinimumHeight(dp(48));v.setBackgroundTintList(ColorStateList.valueOf(EDGE));root.addView(v);return v;
     }
     private Button button(LinearLayout root,String text,View.OnClickListener listener){
-        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(TEXT);b.setTextSize(15);b.setBackground(background(0xff233d43,EDGE,12));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(listener);
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(TEXT);b.setTextSize(15);b.setBackground(background(0xff28343e,EDGE,7));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(listener);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,0);root.addView(b,lp);return b;
     }
-    private void primary(Button b){b.setBackground(background(ACCENT,0,12));b.setTextColor(INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}
+    private void primary(Button b){b.setBackground(background(ACCENT,0,7));b.setTextColor(INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}
     private String key(String suffix){return "world_"+current+"_"+suffix;}
     private boolean locked(){return worldSave().exists()||prefs.getBoolean(key("launched"),false);}
     private void showTab(int tab){
-        activeTab=tab;playPage.setVisibility(tab==0?View.VISIBLE:View.GONE);lockerPage.setVisibility(tab==1?View.VISIBLE:View.GONE);versionsPage.setVisibility(tab==2?View.VISIBLE:View.GONE);
-        Button[] tabs={playTab,lockerTab,versionsTab};for(int i=0;i<tabs.length;i++){tabs[i].setTextColor(i==tab?INK:TEXT);tabs[i].setBackground(background(i==tab?ACCENT:PANEL,EDGE,8));}
-        if(tab==1)refreshLocker();
+        activeTab=tab;
+        playPage.setVisibility(tab==0?View.VISIBLE:View.GONE);
+        worldsPage.setVisibility(tab==1?View.VISIBLE:View.GONE);
+        lockerPage.setVisibility(tab==2?View.VISIBLE:View.GONE);
+        versionsPage.setVisibility(tab==3?View.VISIBLE:View.GONE);
+        launchDock.setVisibility(tab==0?View.VISIBLE:View.GONE);
+        Button[] tabs={playTab,worldsTab,lockerTab,versionsTab};
+        for(int i=0;i<tabs.length;i++){
+            tabs[i].setTextColor(i==tab?ACCENT:MUTED);
+            tabs[i].setBackground(background(i==tab?0xff30353b:INK,i==tab?ACCENT:0,7));
+        }
+        if(tab==1)refreshWorldList();
+        if(tab==2)refreshLocker();
         getWindow().getDecorView().clearFocus();
         scroll.post(()->scroll.scrollTo(0,0));
     }
     private String installedVersion() {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(Exception ignored){return "0.8.2";}
+        catch(Exception ignored){return "0.9.0";}
     }
     private TextView muted(LinearLayout root,String copy,int size){
         TextView v=label(copy,size);v.setTextColor(MUTED);root.addView(v);return v;
     }
     private void imageBanner(LinearLayout root){
+        FrameLayout frame=new FrameLayout(this);
+        frame.setBackground(background(PANEL,EDGE,10));frame.setClipToOutline(true);
         ImageView image=new ImageView(this);image.setImageResource(R.drawable.reef_preview);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackground(background(0xff194f53,0,12));image.setClipToOutline(true);
-        image.setContentDescription("Actual Voxelwild underwater reef");
-        root.addView(image,new LinearLayout.LayoutParams(-1,dp(100)));
+        image.setContentDescription("Voxelwild reef landscape");
+        frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        View shade=new View(this);
+        GradientDrawable fade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x10000000,0x30000000,0xee101820});
+        shade.setBackground(fade);frame.addView(shade,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout copy=vertical();copy.setPadding(dp(16),dp(14),dp(16),dp(15));
+        TextView kicker=label("VERSION 0.9",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
+        TextView headline=heading(copy,"Clearwater",30);headline.setPadding(0,dp(1),0,dp(2));
+        TextView sub=label("A new look for every world.",14);sub.setTextColor(TEXT);copy.addView(sub);
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        frame.addView(copy,pos);
+        root.addView(frame,new LinearLayout.LayoutParams(-1,dp(190)));
+    }
+    private void refreshWorldList(){
+        if(worldList==null)return;
+        worldList.removeAllViews();
+        String[] labels=worldLabels();
+        for(int i=0;i<SLOTS;i++){
+            final int slot=i;
+            Button b=button(worldList,labels[i]+(i==current?"   • Selected":""),v->{
+                if(busy||!saveWorld())return;
+                current=slot;readWorld();refreshWorldPicker();refreshWorldList();
+                status.setText("Selected "+name.getText());
+            });
+            b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            if(i==current){b.setTextColor(ACCENT);b.setBackground(background(PANEL,ACCENT,7));}
+        }
     }
     private String[] worldLabels(){
         String[] labels=new String[SLOTS];
@@ -155,79 +191,110 @@ public final class LauncherActivity extends Activity {
         }finally{rebuildingWorlds=false;}
     }
     private void buildUi(){
-        LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(14),dp(8),dp(14),dp(8));
+        LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(12),dp(6),dp(12),dp(8));
         outer.setFocusableInTouchMode(true);
         if(android.os.Build.VERSION.SDK_INT>=35){
             outer.setOnApplyWindowInsetsListener((view,insets)->{
                 android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(dp(14)+bars.left,dp(8)+bars.top,dp(14)+bars.right,dp(8)+bars.bottom);
-                return insets;
+                view.setPadding(dp(12)+bars.left,dp(6)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;
             });
         }
         LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView icon=new ImageView(this);icon.setImageResource(android.R.drawable.ic_menu_compass);
-        icon.setColorFilter(ACCENT);icon.setContentDescription(null);brand.addView(icon,new LinearLayout.LayoutParams(dp(29),dp(29)));
-        LinearLayout wordmark=vertical();wordmark.setPadding(dp(9),0,0,0);
-        TextView title=heading(wordmark,"Voxelwild",23);title.setPadding(0,0,0,0);title.setLetterSpacing(0.015f);
-        muted(wordmark,"Depths · "+installedVersion(),12);
-        brand.addView(wordmark,new LinearLayout.LayoutParams(0,-2,1));
-        TextView platform=label("ANDROID",10);platform.setTextColor(ACCENT);brand.addView(platform);
-        outer.addView(brand,new LinearLayout.LayoutParams(-1,dp(55)));
+        TextView mark=label("V",23);mark.setGravity(Gravity.CENTER);mark.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        mark.setBackground(background(ACCENT,0,7));mark.setTextColor(INK);
+        brand.addView(mark,new LinearLayout.LayoutParams(dp(38),dp(38)));
+        LinearLayout wordmark=vertical();wordmark.setPadding(dp(10),0,0,0);
+        TextView title=heading(wordmark,"VOXELWILD",19);title.setPadding(0,0,0,0);title.setLetterSpacing(0.09f);
+        muted(wordmark,"Launcher  /  "+installedVersion(),12);brand.addView(wordmark,new LinearLayout.LayoutParams(0,-2,1));
+        TextView platform=label("ANDROID",10);platform.setLetterSpacing(0.06f);platform.setTextColor(MUTED);brand.addView(platform);
+        outer.addView(brand,new LinearLayout.LayoutParams(-1,dp(54)));
+
+        // Navigation remains visible while page content scrolls. A dedicated Worlds view
+        // keeps the Play surface focused on the selected profile and launch action.
+        LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);
+        playTab=button(tabs,"Play",v->showTab(0));
+        worldsTab=button(tabs,"Worlds",v->showTab(1));
+        lockerTab=button(tabs,"Locker",v->showTab(2));
+        versionsTab=button(tabs,"Versions",v->showTab(3));
+        for(Button b:new Button[]{playTab,worldsTab,lockerTab,versionsTab}){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(45),1);
+            lp.setMargins(dp(2),dp(3),dp(2),dp(5));b.setLayoutParams(lp);
+            b.setTextSize(13);b.setPadding(0,0,0,0);
+        }
+        outer.addView(tabs);
+        View line=new View(this);line.setBackgroundColor(EDGE);outer.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
         outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout content=vertical();scroll.addView(content);
-        playPage=vertical();lockerPage=vertical();versionsPage=vertical();content.addView(playPage);content.addView(lockerPage);content.addView(versionsPage);
-        LinearLayout worldCard=card(playPage);imageBanner(worldCard);
-        heading(worldCard,"Your worlds",23);worldSummary=muted(worldCard,"",13);
-        worlds=spinner(worldCard,worldLabels());worlds.setSelection(current);
-        name=field(worldCard,"World name");details=label("",13);details.setTextColor(MUTED);worldCard.addView(details);
-        play=button(worldCard,"PLAY WORLD",v->launch(false));primary(play);
-        expedition=button(worldCard,"START REEF EXPEDITION",v->{
+        LinearLayout content=vertical();content.setPadding(0,dp(10),0,dp(8));scroll.addView(content);
+        playPage=vertical();worldsPage=vertical();lockerPage=vertical();versionsPage=vertical();
+        content.addView(playPage);content.addView(worldsPage);content.addView(lockerPage);content.addView(versionsPage);
+
+        imageBanner(playPage);
+        LinearLayout profile=card(playPage);
+        heading(profile,"Selected world",18);
+        worlds=spinner(profile,worldLabels());worlds.setSelection(current);
+        details=muted(profile,"",13);worldSummary=muted(profile,"",12);
+        button(profile,"Manage worlds and settings",v->showTab(1));
+        expedition=button(playPage,"START REEF EXPEDITION",v->{
             if(locked()){status.setText("Choose an unused slot for a reef expedition.");return;}
             generation.setSelection(3);modes.setSelection(1);launch(true);
         });
-        LinearLayout worldTools=card(playPage);
-        heading(worldTools,"World tools",18);
-        LinearLayout settings=vertical();
-        Button showSettings=button(worldTools,"World settings",v->{});
-        showSettings.setOnClickListener(v->{boolean open=settings.getVisibility()!=View.VISIBLE;settings.setVisibility(open?View.VISIBLE:View.GONE);showSettings.setText(open?"Hide world settings":"World settings");});
-        worldTools.addView(settings);
+        LinearLayout notes=card(playPage);heading(notes,"What's new",18);
+        muted(notes,"Original pixel textures • stationary rippled water • dedicated hotbar overlay",14);
+        button(notes,"View release history",v->showTab(3));
+
+        heading(worldsPage,"Worlds",24);muted(worldsPage,"Six independent save slots. Select a profile to edit its settings.",14);
+        worldList=vertical();worldsPage.addView(worldList);
+        LinearLayout settings=card(worldsPage);heading(settings,"World settings",18);
+        addLabel(settings,"World name");name=field(settings,"World name");
         addLabel(settings,"Seed");seed=field(settings,"0–4294967295");seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         addLabel(settings,"Game mode");modes=spinner(settings,new String[]{"Creative — unlimited blocks","Survival — collect, craft and eat"});
         addLabel(settings,"Terrain edition");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)","Depths (0.8.1 salvage and currents)"});
-        addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Safe — calm HUD, fixed distance","Low — 2-chunk view","Adaptive — performance scaling"});
-        settings.setVisibility(View.GONE);
-        button(worldTools,"World packs",v->showTab(1));
-        LinearLayout backup=card(playPage);heading(backup,"Transfer & backup",18);
-        muted(backup,"Copy a world from an older edition into an unused slot. Your original installation stays untouched.",14);
+        addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Stable — fixed distance, calm visuals","Low — 2-chunk view","Adaptive — performance scaling"});
+        primary(button(settings,"Save world settings",v->{
+            if(!busy&&saveWorld()){refreshWorldPicker();refreshWorldList();refreshDetails();status.setText("World settings saved.");}
+        }));
+        button(settings,"World packs",v->showTab(2));
+        LinearLayout backup=card(worldsPage);heading(backup,"Transfer & backup",18);
+        muted(backup,"Restore exported worlds into an unused slot without overwriting the source.",14);
         button(backup,"Export world backup",v->exportWorld());button(backup,"Restore into empty world",v->restoreWorld());
+
         heading(lockerPage,"Pack locker",25);packSummary=muted(lockerPage,"",13);
-        button(lockerPage,"Import behavior or resource pack",v->openPack());
+        primary(button(lockerPage,"Import behavior or resource pack",v->openPack()));
         packFilter=spinner(lockerPage,new String[]{"All packs","Behavior packs","Resource packs","Active in this world"});
         packFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int position,long id){if(activeTab==1)refreshLocker();}
+            public void onItemSelected(AdapterView<?> a,View v,int position,long id){if(activeTab==2)refreshLocker();}
             public void onNothingSelected(AdapterView<?> a){}
         });
         packList=vertical();lockerPage.addView(packList);
-        heading(versionsPage,"Editions",25);
-        LinearLayout currentCard=card(versionsPage);
-        heading(currentCard,"Depths "+installedVersion(),19);
-        muted(currentCard,"Installed here · Classic, Frontier, Tides and Depths terrain choices are built in.",14);
+
+        heading(versionsPage,"Installations",25);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Clearwater "+installedVersion(),19);
+        muted(currentCard,"Current edition • Classic, Frontier, Tides and Depths world generations are built in.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Migration Preview 0.8.2","com.voxelwild.mobile.qa",RELEASES+"/tag/voxelwild-migration-0.8.2-3","Previous compatibility release.");
         editionCard(versionsPage,"Tides 0.8","com.voxelwild.tides08",TIDES_RELEASE,"Reefs, sea caves and aquatic life.");
         editionCard(versionsPage,"Frontier / original","com.voxelwild.game",FRONTIER_RELEASE,"Original standard package; may contain an earlier or later installed build.");
         editionCard(versionsPage,"Classic 0.6",LEGACY_PACKAGE,LEGACY,"Separate legacy engine and worlds.");
         editionCard(versionsPage,"Depths Preview 0.8.1","com.voxelwild.depthspreview",RELEASES,"Independent preview; export a backup before migrating.");
-        LinearLayout safety=card(versionsPage);heading(safety,"Safe updates",18);
-        muted(safety,"A migration edition is installed alongside older apps. Android accepts in-place updates only when the package, signing key and version code match. Keep old worlds until verified.",14);
+        LinearLayout safety=card(versionsPage);heading(safety,"Version archive",18);
+        muted(safety,"Older preview editions stay installed separately. Choose a release after backing up worlds.",14);
         button(safety,"Browse published versions",v->versionManager());
-        LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);
-        playTab=button(tabs,"Play",v->showTab(0));lockerTab=button(tabs,"Locker",v->showTab(1));versionsTab=button(tabs,"Versions",v->showTab(2));
-        for(Button button:new Button[]{playTab,lockerTab,versionsTab}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(4),dp(3),0);button.setLayoutParams(lp);}
-        status=label("",12);status.setTextColor(ACCENT);status.setMaxLines(3);status.setPadding(dp(3),dp(4),dp(3),dp(2));outer.addView(status);
-        outer.addView(tabs);setContentView(outer);outer.requestApplyInsets();outer.requestFocus();
+
+        status=label("",12);status.setTextColor(ACCENT);status.setMaxLines(3);status.setPadding(dp(3),dp(3),dp(3),dp(2));outer.addView(status);
+        launchDock=vertical();launchDock.setPadding(dp(4),dp(5),dp(4),dp(3));launchDock.setBackground(background(0xff202a32,EDGE,10));
+        dockInfo=muted(launchDock,"",12);dockInfo.setPadding(dp(8),0,dp(8),0);
+        play=button(launchDock,"PLAY WORLD",v->launch(false));primary(play);play.setTextSize(19);
+        play.setMinimumHeight(dp(58));
+        outer.addView(launchDock);
+        setContentView(outer);outer.requestApplyInsets();outer.requestFocus();
         worlds.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int position,long id){if(!rebuildingWorlds&&a.getSelectedItemPosition()==position&&position!=current){if(busy||!saveWorld()){worlds.setSelection(current);return;}current=position;readWorld();if(activeTab==1)refreshLocker();}}
+            public void onItemSelected(AdapterView<?> a,View v,int position,long id){
+                if(!rebuildingWorlds&&a.getSelectedItemPosition()==position&&position!=current){
+                    if(busy||!saveWorld()){worlds.setSelection(current);return;}
+                    current=position;readWorld();if(activeTab==2)refreshLocker();
+                }
+            }
             public void onNothingSelected(AdapterView<?> a){}
         });
         AdapterView.OnItemSelectedListener updateSummary=new AdapterView.OnItemSelectedListener(){
@@ -328,6 +395,7 @@ public final class LauncherActivity extends Activity {
         int saved=0;for(int i=0;i<SLOTS;i++)if(worldFile(i).isFile())saved++;
         if(worldSummary!=null)worldSummary.setText(saved+" saved · "+(SLOTS-saved)+" without saves");
         int gen=Math.max(0,Math.min(3,generation.getSelectedItemPosition()));
+        if(dockInfo!=null)dockInfo.setText(name.getText().toString()+"  •  "+GENERATIONS[gen]+"  •  "+(modes.getSelectedItemPosition()==1?"Survival":"Creative"));
         String recovery=worldSave().getName().replace(".ron",".recovery");
         if(new File(getFilesDir(),recovery).exists()){
             details.setText("World needs recovery. Original file is protected; export before attempting repair.");
@@ -341,7 +409,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.8");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.9");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}
@@ -456,7 +524,7 @@ public final class LauncherActivity extends Activity {
                 catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
                 String k="world_"+slot+"_";
                 if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",gen).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
-                runOnUiThread(()->{busy=false;play.setEnabled(true);worlds.setEnabled(true);expedition.setEnabled(true);readWorld();refreshWorldPicker();status.setText("Backup restored into an unused slot.");});
+                runOnUiThread(()->{busy=false;play.setEnabled(true);worlds.setEnabled(true);expedition.setEnabled(true);readWorld();refreshWorldPicker();refreshWorldList();status.setText("Backup restored into an unused slot.");});
             }catch(Exception e){runOnUiThread(()->{busy=false;play.setEnabled(true);worlds.setEnabled(true);expedition.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
         }).start();
     }
@@ -643,5 +711,5 @@ public final class LauncherActivity extends Activity {
             startActivity(new Intent(this,MainActivity.class));
         } catch(Exception e){status.setText("Could not launch world: "+e.getMessage());}
     }
-    @Override protected void onResume(){super.onResume();if(details!=null){refreshWorldPicker();seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));modes.setEnabled(!locked());generation.setEnabled(!locked());refreshDetails();if(activeTab==1)refreshLocker();}}
+    @Override protected void onResume(){super.onResume();if(details!=null){refreshWorldPicker();seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));modes.setEnabled(!locked());generation.setEnabled(!locked());refreshDetails();if(activeTab==2)refreshLocker();if(activeTab==1)refreshWorldList();}}
 }

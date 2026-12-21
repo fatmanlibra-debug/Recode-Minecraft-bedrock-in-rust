@@ -562,158 +562,12 @@ pub fn hash2(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-fn c(base: [f32; 3], k: f32) -> [u8; 4] {
-    [
-        (base[0] * k * 255.0).clamp(0.0, 255.0) as u8,
-        (base[1] * k * 255.0).clamp(0.0, 255.0) as u8,
-        (base[2] * k * 255.0).clamp(0.0, 255.0) as u8,
-        255,
-    ]
-}
-
-fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
-    let n = hash2(x, y, tile as u32 + 1);
-    let grass = [0.36, 0.64, 0.22];
-    let dirt = [0.47, 0.32, 0.20];
-    match tile {
-        T_GRASS_TOP => c(grass, 0.85 + n * 0.3),
-        T_DIRT => c(dirt, 0.8 + n * 0.4),
-        T_GRASS_SIDE => {
-            let depth = 3 + (hash2(x, 7, 9) * 2.0) as i32;
-            if y < depth {
-                c(grass, 0.85 + n * 0.3)
-            } else {
-                c(dirt, 0.8 + n * 0.4)
-            }
-        }
-        T_STONE => c([0.50, 0.50, 0.52], 0.85 + n * 0.3),
-        T_COBBLE => {
-            let row = y / 5;
-            let col = (x + row * 2) % 5;
-            if y % 5 == 0 || col == 0 {
-                c([0.32, 0.32, 0.33], 0.9 + n * 0.2)
-            } else {
-                let cell = hash2((x + row * 2) / 5, row, 33);
-                c([0.52, 0.52, 0.54], 0.75 + cell * 0.4 + n * 0.1)
-            }
-        }
-        T_SAND => c([0.86, 0.80, 0.58], 0.92 + n * 0.16),
-        T_LOG_SIDE => {
-            let s = hash2(x, 0, 5);
-            c([0.42, 0.31, 0.19], 0.7 + s * 0.4 + n * 0.1)
-        }
-        T_LOG_TOP => {
-            let dx = (x as f32 - 7.5).abs();
-            let dy = (y as f32 - 7.5).abs();
-            let d = dx.max(dy);
-            if d >= 7.0 {
-                c([0.40, 0.30, 0.18], 0.85 + n * 0.2)
-            } else if (d as i32) % 2 == 0 {
-                c([0.70, 0.55, 0.34], 0.9 + n * 0.15)
-            } else {
-                c([0.58, 0.44, 0.26], 0.9 + n * 0.15)
-            }
-        }
-        T_LEAVES => {
-            let k = if n < 0.25 { 0.55 } else { 0.85 + n * 0.3 };
-            c([0.22, 0.52, 0.16], k)
-        }
-        T_PLANKS => {
-            let board = y / 4;
-            let joint = (hash2(0, board, 3) * 16.0) as i32;
-            if y % 4 == 3 || x == joint {
-                c([0.68, 0.53, 0.32], 0.65)
-            } else {
-                c([0.68, 0.53, 0.32], 0.9 + n * 0.15)
-            }
-        }
-        T_BRICKS => {
-            let row = y / 4;
-            let off = (row % 2) * 4;
-            if y % 4 == 3 || (x + off) % 8 == 7 {
-                c([0.72, 0.72, 0.70], 0.9 + n * 0.1)
-            } else {
-                c([0.60, 0.27, 0.21], 0.8 + n * 0.4)
-            }
-        }
-        T_COAL | T_IRON => {
-            let spot = hash2(x / 3, y / 3, tile as u32 * 13) > 0.6 && hash2(x, y, 51) > 0.25;
-            if spot && tile == T_COAL {
-                c([0.10, 0.10, 0.11], 0.8 + n * 0.5)
-            } else if spot {
-                c([0.82, 0.62, 0.48], 0.85 + n * 0.3)
-            } else {
-                c([0.50, 0.50, 0.52], 0.85 + n * 0.3)
-            }
-        }
-        T_GRAVEL => c([0.48,0.46,0.45],0.63+n*0.7),
-        T_CLAY => c([0.60,0.67,0.72],0.89+n*0.22),
-        T_SANDSTONE => c([0.73,0.62,0.42],if y%5==0 {0.73} else {0.91+n*0.16}),
-        T_SLATE => c([0.24,0.29,0.34],if y%4==0 {0.74} else {0.85+n*0.27}),
-        T_COPPER => if hash2(x/3,y/3,177)>0.65 {c([0.78,0.37,0.23],0.8+n*0.35)} else {c([0.50,0.50,0.52],0.85+n*0.3)},
-        T_MOSS => c([0.26,0.46,0.22],0.7+n*0.5),
-        T_PINE_LOG => c([0.29,0.20,0.13],0.68+hash2(x,0,211)*0.40+n*0.12),
-        T_PINE_LEAVES => c([0.12,0.31,0.24],0.70+n*0.48),
-        T_BIRCH_LOG => if hash2(x/2,y/3,212)>0.78 {c([0.22,0.22,0.20],0.8+n*0.2)} else {c([0.83,0.79,0.67],0.90+n*0.14)},
-        T_BIRCH_LEAVES => c([0.53,0.64,0.25],0.75+n*0.45),
-        T_PINE_PLANKS | T_BIRCH_PLANKS => {let base=if tile==T_PINE_PLANKS {[0.42,0.28,0.17]} else {[0.78,0.65,0.40]};c(base,if y%4==3 || x==(y/4*5)%16 {0.60} else {0.86+n*0.22})},
-        T_STONE_BRICKS | T_SAND_BRICKS => {let base=if tile==T_STONE_BRICKS {[0.46,0.48,0.49]} else {[0.76,0.61,0.36]}; c(base,if y%4==3 || (x+(y/4%2)*4)%8==7 {0.58} else {0.89+n*0.21})},
-        T_BASALT => c([0.20,0.22,0.25],0.63+hash2(x/3,0,220)*0.39+n*0.13),
-        T_GRANITE => c([0.55,0.37,0.31],0.72+n*0.49),
-        T_GOLD | T_QUARTZ | T_CRYSTAL => {let ore=match tile{T_GOLD=>[0.88,0.65,0.21],T_QUARTZ=>[0.87,0.85,0.77],_=>[0.61,0.39,0.83]};if hash2(x/3,y/3,tile as u32*17)>0.60 {c(ore,0.78+n*0.3)} else {c([0.31,0.35,0.39],0.83+n*0.30)}},
-        T_ICE => c([0.49,0.75,0.85],if (x+y*2)%11==0 {1.15} else {0.89+n*0.12}),
-        T_PACKED_SNOW => c([0.80,0.88,0.94],0.92+n*0.12),
-        T_TERRACOTTA => c([0.69,0.36,0.27],0.90+n*0.17),
-        T_LANTERN => if x<2 || y<2 || x>13 || y>13 || x==7 || y==7 {c([0.32,0.24,0.15],0.8+n*0.2)} else {c([1.0,0.78,0.33],0.9+n*0.1)},
-        T_BERRY => if hash2(x/2,y/2,230)>0.79 {c([0.74,0.12,0.24],0.91+n*0.12)} else {c([0.24,0.48,0.24],0.75+n*0.35)},
-        T_KELP => c([0.17,0.43,0.22],if x%5==0 || (x+y/3)%7<2 {0.65} else {0.88+n*0.24}),
-        T_SEAGRASS => c([0.32,0.62,0.32],if (x+y/4)%4==0 {0.64} else {0.9+n*0.20}),
-        T_AMBER_CORAL => c([0.83,0.45,0.2],if hash2(x/2,y/2,401)<0.32 {0.58} else {0.84+n*0.32}),
-        T_ROSE_CORAL => c([0.73,0.27,0.42],if hash2(x/2,y/2,402)<0.32 {0.58} else {0.84+n*0.32}),
-        T_INDIGO_CORAL => c([0.39,0.37,0.73],if hash2(x/2,y/2,403)<0.32 {0.58} else {0.84+n*0.32}),
-        T_SHELL => c([0.88,0.76,0.6],if (x+y*2)%5==0 {0.69} else {0.87+n*0.18}),
-        T_PEARL => c([0.85,0.92,0.91],0.78+n*0.22),
-        T_REEF_STONE => c([0.28,0.52,0.48],if hash2(x/3,y/3,404)<0.30 {0.68} else {0.83+n*0.33}),
-        T_REEF_BRICK => c([0.3,0.6,0.57],if y%4==3 || (x+(y/4%2)*4)%8==7 {0.55} else {0.89+n*0.20}),
-        T_TIDE_CRYSTAL => c([0.33,0.75,0.79],if (x+y*2)%7==0 {1.12} else {0.78+n*0.22}),
-        T_SEA_LAMP => c([0.47,0.82,0.7],if x<2 || y<2 || x>13 || y>13 {0.49} else {0.94+n*0.07}),
-        T_SALTSTONE => c([0.73,0.8,0.77],0.85+n*0.23),
-        T_DRIFTWOOD => c([0.45,0.35,0.26],if y%5==0 {0.63} else {0.76+hash2(x,0,405)*0.35+n*0.13}),
-        T_WOVEN_REED => c([0.47,0.6,0.32],if (x+y)%4==0 {0.63} else {0.91+n*0.12}),
-        T_AIR_BELL => c([0.57,0.67,0.75],if x<2||x>13||y<2||y>13||y%6==0 {0.55} else {0.9+n*0.13}),
-        T_DIVE_MASK => c([0.24,0.4,0.49],if x>2 && x<13 && y>4 && y<11 {1.45} else {0.8+n*0.2}),
-        T_FISH => c([0.48,0.65,0.77],if (x+y)%4==0 {0.77} else {0.95+n*0.14}),
-        T_DRIED_FISH => c([0.73,0.5,0.33],if y%4==0 {0.67} else {0.87+n*0.24}),
-        T_RAFT => c([0.61,0.47,0.32],if y%5==0 {0.57}else{0.86+n*0.23}),
-        T_FISHING_ROD => c([0.48,0.34,0.21],if (x+y)%6==0 {1.12}else{0.74+n*0.2}),
-        T_SPONGE => c([0.82,0.72,0.3],if n<0.22{0.52}else{0.90+n*0.13}),
-        T_WET_SPONGE => c([0.52,0.6,0.26],if n<0.22{0.55}else{0.84+n*0.23}),
-        T_SHELL_TILE => c([0.84,0.75,0.66],if x%4==0||y%4==0 {0.65}else{0.88+n*0.21}),
-        T_ROPE => c([0.53,0.42,0.26],if (x+y*2)%5<2 {0.71}else{0.91+n*0.16}),
-        T_ANCHOR => c([0.4,0.45,0.48],if x<3||x>12||y<3||y>12 {0.67}else{0.89+n*0.23}),
-        T_BARNACLE_STONE => c([0.49,0.58,0.55],if hash2(x/3,y/3,416)>0.63{1.28}else{0.70+n*0.27}),
-        T_SEA_SALT => c([0.88,0.89,0.8],0.85+n*0.18),
-        T_VENT_STONE => if x>3 && x<12 && y>3 && y<12 {c([0.22,0.58,0.53],0.85+n*0.2)} else {c([0.29,0.35,0.36],0.78+n*0.2)},
-        T_SINKWELL => if (x-7).abs()+(y-7).abs()<6 {c([0.16,0.24,0.34],0.8+n*0.2)} else {c([0.41,0.40,0.43],0.79+n*0.2)},
-        T_SALVAGE_CACHE => if y==3||y==12||x==2||x==13 {c([0.29,0.42,0.42],0.85+n*0.2)} else if (x-7).abs()<2&&(y-8).abs()<2 {c([0.75,0.58,0.30],0.92+n*0.1)} else {c([0.43,0.33,0.23],0.84+n*0.2)},
-        T_REEF_SPEAR => if (x+y-15).abs()<=1 {c([0.67,0.78,0.78],0.90+n*0.2)} else {c([0.22,0.32,0.32],0.9+n*0.1)},
-        T_WATER_JAR | T_FISH_JAR => if x<3||x>12||y<2||y>13 {c([0.27,0.43,0.48],0.88+n*0.16)} else if tile==T_FISH_JAR && (x-7).abs()+(y-8).abs()<4 {c([0.78,0.83,0.67],0.9+n*0.15)} else {c([0.36,0.57,0.65],0.85+n*0.2)},
-        T_SOUNDING_COMPASS => if (x-7).abs()+(y-7).abs()<6 {c([0.72,0.63,0.42],0.87+n*0.16)} else {c([0.21,0.33,0.37],0.85+n*0.2)},
-        T_DIVE_FINS => if x%7<5&&y>3&&y<14 {c([0.22,0.49,0.51],0.87+n*0.2)} else {c([0.16,0.26,0.30],0.85+n*0.2)},
-        T_PRESSURE_BRICK => c([0.22,0.37,0.4],if y%5==0||(x+y/5*3)%8==0{0.68}else{0.86+n*0.23}),
-        T_POLISHED_SHELL => c([0.79,0.79,0.72],if (x+y*2)%12<2 {0.84}else{0.91+n*0.13}),
-        T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
-        T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
-        _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
-    }
-}
-
 fn texture_pixel(config: &crate::launch::LaunchConfig, tile:usize, x:i32, y:i32)->[u8;4] {
     if let Some(rgb)=config.textures.get(&tile) {
         let i=(y as usize*TILE_PX+x as usize)*3;
         if i+2<rgb.len() {return [rgb[i],rgb[i+1],rgb[i+2],255];}
     }
-    let mut p=pixel(tile,x,y);
+    let mut p=crate::texture_art::pixel(tile,x,y);
     if config.palette==1 && matches!(tile,T_GRASS_TOP|T_GRASS_SIDE|T_LEAVES|T_BIRCH_LEAVES|T_MOSS) {
         // Original autumn palette, blend rather than overexpose.
         p[0]=((p[0] as u16*2+175)/3) as u8;
@@ -729,12 +583,18 @@ fn texture_pixel(config: &crate::launch::LaunchConfig, tile:usize, x:i32, y:i32)
 #[derive(Resource)]
 pub struct Atlas {
     pub image: Handle<Image>,
-    pub ui_tiles: Vec<Handle<Image>>,
+    pub hud_pages: Vec<Handle<Image>>,
     pub solid: Handle<StandardMaterial>,
     pub water: Handle<StandardMaterial>,
-    pub water_rgb: Vec3,
+    
 }
 
+fn make_image(data:Vec<u8>,width:usize,height:usize,mips:u32,sampler:ImageSampler)->Image{
+    let mut image=Image::default();image.data=data;
+    image.texture_descriptor.size=Extent3d{width:width as u32,height:height as u32,depth_or_array_layers:1};
+    image.texture_descriptor.format=TextureFormat::Rgba8UnormSrgb;
+    image.texture_descriptor.mip_level_count=mips;image.sampler=sampler;image
+}
 pub fn setup_atlas(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -755,17 +615,20 @@ pub fn setup_atlas(
             }
         }
     }
-    // A separate 16x16 single-mip texture per icon: no atlas subrect sampling on the HUD.
-    let mut ui_tiles = Vec::with_capacity(TILE_COUNT);
-    for t in 0..TILE_COUNT {
-        let mut tex = Image::default();
-        tex.data = Vec::with_capacity(TILE_PX*TILE_PX*4);
-        for y in 0..TILE_PX { for x in 0..TILE_PX { tex.data.extend_from_slice(&texture_pixel(&config,t,x as i32,y as i32)); } }
-        tex.texture_descriptor.size = Extent3d { width: TILE_PX as u32, height: TILE_PX as u32, depth_or_array_layers: 1 };
-        tex.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
-        tex.texture_descriptor.mip_level_count = 1;
-        tex.sampler = ImageSampler::nearest();
-        ui_tiles.push(images.add(tex));
+    // One immutable precomposed strip per hotbar page. No per-slot image bind groups.
+    let mut hud_pages=Vec::with_capacity(PAGE_COUNT);
+    for page in 0..PAGE_COUNT {
+        let (w,h)=(9*20+8*2,20);
+        let mut pixels=vec![0u8;w*h*4];
+        for (slot,block) in HOTBAR[page*9..page*9+9].iter().enumerate(){
+            for y in 0..20 {for x in 0..20 {
+                let p=if x==0||y==0||x==19||y==19 {[68,82,85,255]}
+                    else if x==1||y==1||x==18||y==18 {[25,35,39,255]}
+                    else {texture_pixel(&config,block.tile(Face::Side),(x-2) as i32,(y-2) as i32)};
+                let i=(y*w+slot*22+x)*4;pixels[i..i+4].copy_from_slice(&p);
+            }}
+        }
+        hud_pages.push(images.add(make_image(pixels,w,h,1,ImageSampler::nearest())));
     }
     // Box-filtered mip chain, stored level after level.
     let mut data = level0.clone();
@@ -802,52 +665,71 @@ pub fn setup_atlas(
     };
     image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
     image.texture_descriptor.mip_level_count = MIPS as u32;
-    // Keep atlas sampling deterministic on mobile GPUs. Linear filtering between mip
-    // levels can make thin atlas regions and HUD icons shimmer as the camera/UI scale
-    // crosses mip boundaries; nearest mip selection avoids that temporal instability.
+    // Pixel-sharp magnification, filtered minification. Eight texel borders protect nearby tiles.
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Nearest,
-        mipmap_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
         ..default()
     });
     let image = images.add(image);
 
     // Unlit: all shading (face direction, ambient occlusion, skylight) is baked into vertex colours
-    // like real Minecraft, and the day/night tint is applied through the material colour.
+    // with stable immutable materials; atmosphere and fog carry the day/night transition.
     let solid = materials.add(StandardMaterial {
         base_color_texture: Some(image.clone()),
         unlit: true,
         ..default()
     });
-    // Water is deliberately opaque for now. The previous blended, double-sided
-    // material did not write depth, so overlapping water surfaces from neighbouring
-    // chunk meshes could be sorted differently frame-to-frame on mobile tile GPUs.
-    // A stable opaque pass removes that source of water flicker and overdraw.
-    let mut water_rgb=Vec3::new(0.22,0.46,0.72);
-    if let Some(rgb)=config.textures.get(&T_WATER) {
-        let mut sum=Vec3::ZERO;for px in rgb.chunks_exact(3){sum+=Vec3::new(px[0] as f32,px[1] as f32,px[2] as f32);}
-        water_rgb=sum/(TILE_PX*TILE_PX) as f32/255.0;
+    // The water mesh has its own repeatable texture and static opaque depth-writing material.
+    // No overlapping transparent passes, wave animation, or per-frame material edits.
+    let mut water_base=Vec::with_capacity(TILE_PX*TILE_PX*4);
+    for y in 0..TILE_PX{for x in 0..TILE_PX{
+        water_base.extend_from_slice(&texture_pixel(&config,T_WATER,x as i32,y as i32));
+    }}
+    let mut water_data=water_base.clone();let mut level=water_base;let mut dim=TILE_PX;
+    for _ in 1..5{
+        let n=dim/2;let mut out=vec![0u8;n*n*4];
+        for y in 0..n{for x in 0..n{for ch in 0..4{
+            let mut v=0u32;for dy in 0..2{for dx in 0..2{v+=level[((y*2+dy)*dim+x*2+dx)*4+ch] as u32;}}
+            out[(y*n+x)*4+ch]=(v/4) as u8;
+        }}}
+        water_data.extend_from_slice(&out);level=out;dim=n;
     }
+    let water_texture=images.add(make_image(water_data,TILE_PX,TILE_PX,5,
+        ImageSampler::Descriptor(ImageSamplerDescriptor{
+            address_mode_u:bevy::image::ImageAddressMode::Repeat,
+            address_mode_v:bevy::image::ImageAddressMode::Repeat,
+            mag_filter:ImageFilterMode::Linear,min_filter:ImageFilterMode::Linear,
+            mipmap_filter:ImageFilterMode::Linear,..default()
+        })));
     let water = materials.add(StandardMaterial {
-        base_color: Color::srgb(water_rgb.x,water_rgb.y,water_rgb.z),
+        base_color_texture:Some(water_texture),
         alpha_mode: AlphaMode::Opaque,
-        base_color_texture: None,
         unlit: true,
         ..default()
     });
-    commands.insert_resource(Atlas {
-        image,
-        ui_tiles,
-        solid,
-        water,water_rgb,
-    });
+    commands.insert_resource(Atlas { image, hud_pages, solid, water });
 }
 
 
 #[cfg(test)]
 mod atlas_tests{
     use super::*;
+    #[test] fn original_texture_set_is_opaque_distinct_and_varied(){
+        use std::collections::HashSet;
+        let mut patterns=HashSet::new();
+        for id in 0..TILE_COUNT {
+            let pixels:Vec<_>=(0..16).flat_map(|y|(0..16).map(move |x|crate::texture_art::pixel(id,x,y))).collect();
+            assert!(pixels.iter().all(|p|p[3]==255),"tile {id} alpha");
+            let unique:HashSet<_>=pixels.iter().copied().collect();
+            assert!(unique.len()>=3,"tile {id} lacks detail");
+            assert!(patterns.insert(pixels),"tile {id} duplicates another");
+        }
+        for x in -16..32{for y in -16..32{
+            assert_eq!(crate::texture_art::water_pixel(x,y),crate::texture_art::water_pixel(x+16,y+16));
+        }}
+    }
     #[test] fn all_ids_tiles_and_pages_are_consistent(){
         assert!(ATLAS_COLS*CELL<=2048 && ATLAS_ROWS*CELL<=2048);
         for id in 0..BLOCK_COUNT{

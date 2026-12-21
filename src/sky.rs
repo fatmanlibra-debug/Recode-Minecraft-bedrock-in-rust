@@ -1,8 +1,7 @@
 //! Day/night cycle, sun and moon, stars, fog, clouds and underwater tint.
 //!
-//! Terrain is unlit with shading baked into vertex colours (like Minecraft), so the time of day
-//! is expressed as a tint on the block materials rather than by moving a light around. That keeps
-//! lighting perfectly stable and is also cheaper on mobile GPUs.
+//! Terrain materials stay immutable. Dynamic sky and fog uniforms carry the day/night
+//! transition without forcing chunk material re-uploads on the render thread.
 
 use std::f32::consts::TAU;
 
@@ -11,7 +10,7 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::asset::RenderAssetUsages;
 
-use crate::blocks::{hash2, Atlas, Block};
+use crate::blocks::{hash2, Block};
 use crate::player::{Player, Underwater};
 use crate::world::{RenderDist, VoxelWorld};
 
@@ -142,7 +141,6 @@ pub fn update_sky(
     mut tod: ResMut<TimeOfDay>,
     world: Res<VoxelWorld>,
     dist: Res<RenderDist>,
-    atlas: Res<Atlas>,
     star_mat: Res<StarMat>,
     cloud_mat: Res<CloudMat>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -193,7 +191,9 @@ pub fn update_sky(
     let fog_col = sky.lerp(Vec3::new(0.075,0.30,0.42)*(0.55+0.45*day), transition.1);
     let depth=(crate::world::SEA as f32+0.875-pt.translation.y).max(0.0);
     let underwater_far=(29.0-depth*0.45).max(15.0);
-    let start=end*0.5+(1.5-end*0.5)* transition.1;
+    // Keep nearby surfaces legible at night; darken farther terrain through fog.
+    let dry_start=end*(0.14+0.36*day);
+    let start=dry_start+(1.5-dry_start)*transition.1;
     let far=end-4.0+(underwater_far-(end-4.0))* transition.1;
     let fog_color = Color::srgb(fog_col.x, fog_col.y, fog_col.z);
     if clear.0!=fog_color {clear.0 = fog_color;}
@@ -202,7 +202,7 @@ pub fn update_sky(
         f.falloff = FogFalloff::Linear { start, end: far };
     }
 
-    // Global block tint: bright by day, warm at sunset, dim and blue at night.
+    // Only background stars and clouds change material tint; terrain/water assets are immutable.
     let night_tint = Vec3::new(0.20, 0.24, 0.40);
     let dusk_tint = Vec3::new(1.0, 0.80, 0.66);
     let mut tint = night_tint.lerp(Vec3::ONE, day);
@@ -211,12 +211,6 @@ pub fn update_sky(
     let new_tint = tint.extend(0.0);
     if (new_tint - transition.0).abs().max_element() > 0.004 {
         transition.0 = new_tint;
-        if let Some(m) = materials.get_mut(&atlas.solid) {
-            m.base_color = Color::srgb(tint.x, tint.y, tint.z);
-        }
-        if let Some(m) = materials.get_mut(&atlas.water) {
-            let color=atlas.water_rgb*tint; m.base_color = Color::srgb(color.x,color.y,color.z);
-        }
         if let Some(m) = materials.get_mut(&cloud_mat.0) {
             let c = Vec3::new(0.92, 0.95, 1.0) * (0.22 + 0.78 * day);
             m.base_color = Color::srgb(c.x, c.y, c.z);
