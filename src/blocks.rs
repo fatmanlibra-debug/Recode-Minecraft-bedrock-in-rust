@@ -100,9 +100,22 @@ pub const T_MOSS_BRICK: usize = 91;
 pub const T_KELP_CAKE: usize = 92;
 pub const T_CORAL_MOSAIC: usize = 93;
 pub const T_SLATE_TILE: usize = 94;
-pub const TILE_COUNT: usize = 95;
-pub const BLOCK_COUNT: usize = 94;
-pub const PAGE_COUNT: usize = 10;
+pub const T_HOE: usize = 95;
+pub const T_SEED_POUCH: usize = 96;
+pub const T_GRAIN: usize = 97;
+pub const T_FLATBREAD: usize = 98;
+pub const T_SUPPLY_CRATE: usize = 99;
+pub const T_CAMP_MAT: usize = 100;
+pub const T_REED_VEST: usize = 101;
+pub const T_IRON_VEST: usize = 102;
+pub const T_HEARTH_TILE: usize = 103;
+pub const T_TILLED_EARTH: usize = 104;
+pub const T_CROP_SHOOT: usize = 105;
+pub const T_CROP_YOUNG: usize = 106;
+pub const T_CROP_RIPE: usize = 107;
+pub const TILE_COUNT: usize = 108;
+pub const BLOCK_COUNT: usize = 107;
+pub const PAGE_COUNT: usize = 11;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -216,6 +229,20 @@ pub enum Block {
     KelpCake = 91,
     CoralMosaic = 92,
     SlateTile = 93,
+    Hoe = 94,
+    SeedPouch = 95,
+    Grain = 96,
+    Flatbread = 97,
+    SupplyCrate = 98,
+    CampMat = 99,
+    ReedVest = 100,
+    IronVest = 101,
+    HearthTile = 102,
+    TilledEarth = 103,
+    CropShoot = 104,
+    CropYoung = 105,
+    CropRipe = 106,
+
 
 }
 
@@ -317,6 +344,15 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::KelpCake,
     Block::CoralMosaic,
     Block::SlateTile,
+    Block::Hoe,
+    Block::SeedPouch,
+    Block::Grain,
+    Block::Flatbread,
+    Block::SupplyCrate,
+    Block::CampMat,
+    Block::ReedVest,
+    Block::IronVest,
+    Block::HearthTile,
 ];
 
 impl Block {
@@ -415,6 +451,20 @@ impl Block {
             91 => Block::KelpCake,
             92 => Block::CoralMosaic,
             93 => Block::SlateTile,
+            94 => Block::Hoe,
+            95 => Block::SeedPouch,
+            96 => Block::Grain,
+            97 => Block::Flatbread,
+            98 => Block::SupplyCrate,
+            99 => Block::CampMat,
+            100 => Block::ReedVest,
+            101 => Block::IronVest,
+            102 => Block::HearthTile,
+            103 => Block::TilledEarth,
+            104 => Block::CropShoot,
+            105 => Block::CropYoung,
+            106 => Block::CropRipe,
+
 
             _ => Block::Air,
         }
@@ -422,14 +472,15 @@ impl Block {
 
     /// Solid blocks stop the player and hide the faces behind them.
     pub fn is_solid(self) -> bool {
-        !matches!(self, Block::Air | Block::Water) && !self.is_aquatic_plant() && !self.is_item()
+        !matches!(self, Block::Air | Block::Water) && !self.is_aquatic_plant() && !self.is_crop() && !self.is_item()
     }
 
     /// Waterlogged flora occupies water without obstructing swimming.
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
+    pub fn is_crop(self)->bool {matches!(self,Self::CropShoot|Self::CropYoung|Self::CropRipe)}
     pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
-    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake) }
-    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache) }
+    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest) }
+    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
     pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
 
     pub fn is_breakable(self) -> bool {
@@ -538,6 +589,20 @@ impl Block {
             Block::KelpCake => T_KELP_CAKE,
             Block::CoralMosaic => T_CORAL_MOSAIC,
             Block::SlateTile => T_SLATE_TILE,
+            Block::Hoe => T_HOE,
+            Block::SeedPouch => T_SEED_POUCH,
+            Block::Grain => T_GRAIN,
+            Block::Flatbread => T_FLATBREAD,
+            Block::SupplyCrate => T_SUPPLY_CRATE,
+            Block::CampMat => T_CAMP_MAT,
+            Block::ReedVest => T_REED_VEST,
+            Block::IronVest => T_IRON_VEST,
+            Block::HearthTile => T_HEARTH_TILE,
+            Block::TilledEarth => T_TILLED_EARTH,
+            Block::CropShoot => T_CROP_SHOOT,
+            Block::CropYoung => T_CROP_YOUNG,
+            Block::CropRipe => T_CROP_RIPE,
+
 
             Block::Air => T_STONE,
         }
@@ -639,6 +704,20 @@ impl Block {
             Block::KelpCake => "Kelp Cake",
             Block::CoralMosaic => "Coral Mosaic",
             Block::SlateTile => "Slate Tile",
+            Block::Hoe => "Cultivator",
+            Block::SeedPouch => "Sungrain Seeds",
+            Block::Grain => "Sungrain",
+            Block::Flatbread => "Sungrain Flatbread",
+            Block::SupplyCrate => "Supply Crate",
+            Block::CampMat => "Camp Mat",
+            Block::ReedVest => "Reed Vest",
+            Block::IronVest => "Iron Vest",
+            Block::HearthTile => "Hearth Tile",
+            Block::TilledEarth => "Tilled Earth",
+            Block::CropShoot => "Sungrain Shoot",
+            Block::CropYoung => "Young Sungrain",
+            Block::CropRipe => "Ripe Sungrain",
+
 
         }
     }

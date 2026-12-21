@@ -133,6 +133,11 @@ fn icon(tile:usize,x:i32,y:i32)->[u8;4]{
         T_CUTLASS=>(((x+y-15).abs()<=1&&(2..=13).contains(&x))||((x-y).abs()<=1&&(5..=10).contains(&x)),if x>=7&&y<=8{steel}else{gold}),
         T_IRON_INGOT|T_COPPER_INGOT=>((3..=12).contains(&x)&&(5..=10).contains(&y)&&(y!=5||x>=5),if tile==T_IRON_INGOT{steel}else{[199,127,79]}),
         T_KELP_CAKE=>((dx.abs()<=5&&dy.abs()<=3)||(dx.abs()<=3&&dy.abs()<=4),if (x+y)%4==0 {[149,163,80]}else{[72,110,53]}),
+        T_HOE=>(((x+y-15).abs()<=1&&(3..=13).contains(&x))||(y==3&&(7..=13).contains(&x))||(x==12&&(3..=6).contains(&y)),if x>=8&&y<=6{steel}else{wood}),
+        T_SEED_POUCH=>((dx.abs()<=4&&dy>=-4&&dy<=5)||(dx.abs()<=2&&dy==-5),if y==3||x==5{gold}else{[111,133,75]}),
+        T_GRAIN=>((x+y-15).abs()<=1&&(3..=12).contains(&x)||(x>=7&&y<=8&&(x+y-12).abs()<=2),if y<8{[220,175,72]}else{wood}),
+        T_FLATBREAD=>((dx.abs()*dx.abs()+dy.abs()*dy.abs()*2)<43,if (x+2*y)%5==0{[162,105,58]}else{[207,170,107]}),
+        T_REED_VEST|T_IRON_VEST=>((3..=12).contains(&x)&&(3..=12).contains(&y)&&!(y<6&&(6..=9).contains(&x)),if tile==T_IRON_VEST{steel}else{[134,146,72]}),
         T_SEA_SALT=>(dy>=-4&&dy<=5&&dx.abs()<=2+((dy+4)/2),[223,220,191]),
         _=>(dx.abs()<=5&&dy.abs()<=5,steel),
     };
@@ -220,8 +225,15 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
         T_MOSS_BRICK=>masonry(x,y,[95,126,78],[53,75,63],8,4,s),
         T_CORAL_MOSAIC=>masonry(x,y,[174,97,124],[83,92,126],4,4,s),
         T_SLATE_TILE=>masonry(x,y,[78,96,109],[38,54,67],8,4,s),
+        T_SUPPLY_CRATE=>if y==7||y==8 {tint([78,53,36],if x==7||x==8{50}else{0})}else{slats(x,y,[125,89,54],s)},
+        T_CAMP_MAT=>patterned(x,y,[134,87,57],s,1),
+        T_HEARTH_TILE=>masonry(x,y,[171,107,83],[77,78,75],4,4,s),
+        T_TILLED_EARTH=>patterned(x,y,[96,66,43],s,1),
+        T_CROP_SHOOT=>foliage(x,y,s,[37,83,43],[74,132,64],[124,172,83]),
+        T_CROP_YOUNG=>foliage(x,y,s,[58,98,42],[112,155,69],[167,187,86]),
+        T_CROP_RIPE=>foliage(x,y,s,[139,102,44],[197,162,68],[236,208,119]),
         T_POLISHED_SHELL=>patterned(x,y,[206,204,185],s,0),
-        T_BOUGH|T_STONE_PICK|T_IRON_PICK|T_HATCHET|T_CUTLASS|T_IRON_INGOT|T_COPPER_INGOT|T_KELP_CAKE|T_DIVE_MASK|T_FISH|T_DRIED_FISH|T_RAFT|T_FISHING_ROD|T_PEARL|T_SEA_SALT|T_REEF_SPEAR|T_WATER_JAR|T_FISH_JAR|T_SOUNDING_COMPASS|T_DIVE_FINS=>icon(tile,x,y),
+        T_HOE|T_SEED_POUCH|T_GRAIN|T_FLATBREAD|T_REED_VEST|T_IRON_VEST|T_BOUGH|T_STONE_PICK|T_IRON_PICK|T_HATCHET|T_CUTLASS|T_IRON_INGOT|T_COPPER_INGOT|T_KELP_CAKE|T_DIVE_MASK|T_FISH|T_DRIED_FISH|T_RAFT|T_FISHING_ROD|T_PEARL|T_SEA_SALT|T_REEF_SPEAR|T_WATER_JAR|T_FISH_JAR|T_SOUNDING_COMPASS|T_DIVE_FINS=>icon(tile,x,y),
         _=>rgb([72,81,84]),
     }
 }

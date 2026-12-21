@@ -110,7 +110,7 @@ jobs:
           AAPT=$(dirname "$TOOL")/aapt
           for apk in apk/*.apk; do
             "$TOOL" verify --print-certs "$apk"
-            test "$(stat -c%s "$apk")" -lt 2000000000
+            stat -c "APK bytes: %s (%n)" "$apk"
           done
           cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
           [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]

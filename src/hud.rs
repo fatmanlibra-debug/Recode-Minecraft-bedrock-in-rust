@@ -12,7 +12,7 @@ use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
 
 /// Single source of truth for UI geometry, shared by drawing and touch hit-testing.
-pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials"];
+pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials","Homestead"];
 
 pub struct Layout {
     pub w: f32,
@@ -61,10 +61,10 @@ impl Layout {
         let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);let action=top_button(4.0);
         let cw=(w*0.82).min(450.0);let ch=(h-86.0).min(270.0).max(120.0);
         let catalog=Rect::new((w-cw)/2.0, (h-ch)/2.0, (w+cw)/2.0, (h+ch)/2.0);
-        let rw=(cw-23.0)/2.0;let rh=(ch-42.0)/5.0;
+        let rw=(cw-30.0)/3.0;let rh=(ch-42.0)/4.0;
         let catalog_pages=std::array::from_fn(|i|{
-            let x=catalog.min.x+8.0+(i%2) as f32*(rw+7.0);
-            let y=catalog.min.y+32.0+(i/2) as f32*rh;
+            let x=catalog.min.x+8.0+(i%3) as f32*(rw+7.0);
+            let y=catalog.min.y+32.0+(i/3) as f32*rh;
             Rect::new(x,y,x+rw,y+rh-3.0)
         });
         Self {
@@ -308,7 +308,10 @@ pub fn update_hud(
         *logged_size=size;let scale=window.scale_factor();
         info!("CLEARWATER_HUD_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.slots[0].min.x*scale,layout.slots[0].min.y*scale,layout.slots[8].max.x*scale,layout.slots[8].max.y*scale);
-        info!("ARCHIPELAGO_PICKER {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,((layout.page.min.x+layout.page.max.x)*0.5)*scale,((layout.page.min.y+layout.page.max.y)*0.5)*scale,((layout.catalog_pages[9].min.x+layout.catalog_pages[9].max.x)*0.5)*scale,((layout.catalog_pages[9].min.y+layout.catalog_pages[9].max.y)*0.5)*scale);
+        info!("ARCHIPELAGO_PICKER {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,((layout.page.min.x+layout.page.max.x)*0.5)*scale,((layout.page.min.y+layout.page.max.y)*0.5)*scale,((layout.catalog_pages[10].min.x+layout.catalog_pages[10].max.x)*0.5)*scale,((layout.catalog_pages[10].min.y+layout.catalog_pages[10].max.y)*0.5)*scale);
+        info!("HOMESTEAD_ACTION {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
+            (layout.action.min.x+layout.action.max.x)*0.5*scale,(layout.action.min.y+layout.action.max.y)*0.5*scale,
+            (layout.craft.min.x+layout.craft.max.x)*0.5*scale,(layout.craft.min.y+layout.craft.max.y)*0.5*scale);
         info!("MEADOW_VIEW_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.hand.min.x*scale,layout.hand.min.y*scale,layout.hand.max.x*scale,layout.hand.max.y*scale);
     }
@@ -443,7 +446,7 @@ pub fn update_hud(
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
-                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  {} {}/{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT)}
+                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  {} {}/{}{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT,if hotbar.protection()>0.0{format!(" | Armor {:.0}%",hotbar.protection()*100.0)}else{String::new()})}
                 else {format!("Creative  |  {} {}/{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT)};
                 if text.0!=line{text.0=line;}
             }}

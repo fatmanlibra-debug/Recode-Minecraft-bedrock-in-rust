@@ -259,7 +259,7 @@ pub fn tick(
             tf.rotation=Quat::from_rotation_y((-mob.heading.x).atan2(-mob.heading.z));
         }
         if aggressive&&distance<1.3&&mob.attack_delay<=0.0&&unobstructed(&world,tf.translation,pos) {
-            vitals.health=(vitals.health-2.0).max(0.0);mob.attack_delay=1.8;
+            vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.attack_delay=1.8;
         }
     }
     clock.elapsed+=dt;

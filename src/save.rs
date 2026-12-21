@@ -33,6 +33,11 @@ struct SaveData {
     #[serde(default)] inventory_aquatic: [u16;27],
     #[serde(default)] inventory_depths: [u16;10],
     #[serde(default)] inventory_islands: [u16;18],
+    #[serde(default)] inventory_homestead: [u16;13],
+    #[serde(default)] storage: Vec<([i32;3],Vec<(u8,u16)>)>,
+    #[serde(default)] camp: Option<[i32;3]>,
+    #[serde(default)] equipped: Option<u8>,
+
 }
 
 fn full_health() -> f32 { 20.0 }
@@ -44,6 +49,27 @@ fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
     if d.generator>4 {return Err("World requires a newer terrain generator".into());}
     if d.edits.iter().any(|(_,id)|*id as usize>=BLOCK_COUNT){return Err("World contains blocks from a newer engine".into());}
+    let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
+    let mut seen=std::collections::HashSet::new();
+    for (pos,slots) in &d.storage {
+        if !seen.insert(*pos)||edits.get(pos)!=Some(&(Block::SupplyCrate as u8))||slots.len()>9
+            ||pos[1]<0||pos[1]>=crate::world::HEIGHT||pos[0].unsigned_abs()>=1_000_000||pos[2].unsigned_abs()>=1_000_000{
+            return Err("Invalid supply crate location or capacity".into())
+        }
+        let mut ids=std::collections::HashSet::new();
+        if slots.iter().any(|&(id,n)|!crate::homestead::storable(id)||n==0||n>99||!ids.insert(id)){
+            return Err("Invalid supply crate contents".into())
+        }
+    }
+    if let Some(pos)=d.camp {
+        if edits.get(&pos)!=Some(&(Block::CampMat as u8))||pos[1]<0||pos[1]>=crate::world::HEIGHT-2
+            ||pos[0].unsigned_abs()>=1_000_000||pos[2].unsigned_abs()>=1_000_000{
+            return Err("Invalid camp marker".into())
+        }
+    }
+    if d.equipped.is_some_and(|id|!matches!(Block::from_u8(id),Block::ReedVest|Block::IronVest)){
+        return Err("Invalid equipped vest".into());
+    }
     Ok(d)
 }
 
@@ -77,6 +103,9 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     let mut world = VoxelWorld::new(seed,generator);
     if let Some(ref s)=save {
         for (p,b) in &s.edits {world.add_edit(IVec3::new(p[0],p[1],p[2]),Block::from_u8(*b));}
+        for (p,slots) in &s.storage {world.storage.insert(IVec3::from_array(*p),slots.clone());}
+        world.camp=s.camp.map(IVec3::from_array);
+
     }
     let mut spawn = world.find_spawn();
     world.ensure_chunk(crate::world::chunk_of(spawn.floor().as_ivec3()));
@@ -88,13 +117,20 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             spawn.y=y as f32;break;
         }
     }
+    if let Some(camp)=world.camp {
+        world.ensure_chunk(crate::world::chunk_of(camp));
+        if world.get(camp)==Block::CampMat&&world.get(camp+IVec3::Y)==Block::Air&&world.get(camp+IVec3::Y*2)==Block::Air {
+            spawn=camp.as_vec3()+Vec3::new(0.5,1.0,0.5);
+        }
+    }
     let init = if let Some(s) = save {
         let mut inventory=[0;BLOCK_COUNT];
         inventory[..21].copy_from_slice(&s.inventory.map(|n|n.min(999)));
         inventory[21..39].copy_from_slice(&s.inventory_extra.map(|n|n.min(999)));
         inventory[39..66].copy_from_slice(&s.inventory_aquatic.map(|n|n.min(999)));
         inventory[66..76].copy_from_slice(&s.inventory_depths.map(|n|n.min(999)));
-        inventory[76..].copy_from_slice(&s.inventory_islands.map(|n|n.min(999)));
+        inventory[76..94].copy_from_slice(&s.inventory_islands.map(|n|n.min(999)));
+        inventory[94..].copy_from_slice(&s.inventory_homestead.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -104,6 +140,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             flying: s.flying && !config.survival,
             page: s.page.min(PAGE_COUNT-1), inventory, health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
             hunger:if s.hunger.is_finite(){s.hunger.clamp(0.0,20.0)}else{20.0},
+            equipped:s.equipped.map(Block::from_u8).filter(|&b|inventory[b as usize]>0),
         }
     } else {
         let mut inventory=[0;BLOCK_COUNT];
@@ -129,7 +166,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: 0,
             time: 0.2,
             flying: false,
-            page: 0, inventory, health: 20.0,hunger:20.0,
+            page: 0, inventory, health: 20.0,hunger:20.0,equipped:None,
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -169,7 +206,11 @@ fn write_save(
         inventory_extra: hotbar.inventory[21..39].try_into().expect("Frontier inventory length"),
         inventory_aquatic: hotbar.inventory[39..66].try_into().expect("Tides inventory length"),
         inventory_depths: hotbar.inventory[66..76].try_into().expect("Depths inventory length"),
-        inventory_islands: hotbar.inventory[76..].try_into().expect("Islands inventory length"),
+        inventory_islands: hotbar.inventory[76..94].try_into().expect("Islands inventory length"),
+        inventory_homestead:hotbar.inventory[94..].try_into().expect("Homestead inventory length"),
+        storage:world.storage.iter().filter(|(_,slots)|!slots.is_empty()).map(|(p,slots)|(p.to_array(),slots.clone())).collect(),
+        camp:world.camp.map(|p|p.to_array()),
+        equipped:hotbar.equipped.filter(|&b|hotbar.count(b)>0).map(|b|b as u8),
         health: vitals.health, hunger:vitals.hunger, generator:world.generator,
     };
     let path = config.world_path();

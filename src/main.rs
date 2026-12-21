@@ -2,6 +2,7 @@ mod blocks;
 mod texture_art;
 mod launch;
 mod marine;
+mod homestead;
 mod survival;
 mod hud;
 mod mods;
@@ -77,9 +78,11 @@ fn main() {
                 touch::touch_input,
                 player::player_physics,
                 player::update_selection,
+                homestead::interact,
                 marine::tick,
                 survival::tick,
                 player::block_interaction,
+                homestead::growth,
                 world::stream_chunks,
                 sky::update_sky,
                 hud::update_hud,

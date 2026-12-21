@@ -41,6 +41,8 @@ pub struct VoxelWorld {
     noise: OpenSimplex,
     pub chunks: HashMap<IVec2, Vec<Block>>,
     pub edits: HashMap<IVec2, HashMap<IVec3, Block>>,
+    pub storage: HashMap<IVec3, Vec<(u8,u16)>>,
+    pub camp: Option<IVec3>,
 }
 
 #[derive(Resource, Default)]
@@ -423,6 +425,7 @@ impl VoxelWorld {
             noise: OpenSimplex::new(seed),
             chunks: HashMap::new(),
             edits: HashMap::new(),
+            storage: HashMap::new(),camp:None,
         }
     }
 
@@ -482,6 +485,8 @@ impl VoxelWorld {
         let lz = p.z.rem_euclid(CS);
         chunk[idx(lx, p.y, lz)] = b;
         self.edits.entry(c).or_default().insert(p, b);
+        if b!=Block::SupplyCrate {self.storage.remove(&p);}
+        if b!=Block::CampMat && self.camp==Some(p) {self.camp=None;}
         let mut dirty = vec![c];
         if lx <= 1 {
             dirty.push(c + IVec2::new(-1, 0));
@@ -747,6 +752,9 @@ fn append_plant(buf:&mut Buf,b:Block,x:i32,y:i32,z:i32) {
     // Small non-overlapping box features. No alpha cutout, blended planes or coplanar faces.
     // Waterlogged visuals can be seen from every direction without becoming a collision obstacle.
     let boxes:&[([f32;3],[f32;3])]=match b {
+        Block::CropShoot=>&[([0.30,0.0,0.32],[0.42,0.24,0.44]),([0.58,0.0,0.56],[0.70,0.30,0.68])],
+        Block::CropYoung=>&[([0.28,0.0,0.30],[0.40,0.49,0.42]),([0.60,0.0,0.56],[0.72,0.60,0.68]),([0.30,0.28,0.42],[0.45,0.40,0.65])],
+        Block::CropRipe=>&[([0.28,0.0,0.30],[0.40,0.72,0.42]),([0.60,0.0,0.56],[0.72,0.79,0.68]),([0.20,0.72,0.23],[0.48,0.91,0.49]),([0.52,0.79,0.48],[0.80,0.98,0.76])],
         Block::Kelp=>&[([0.44,0.0,0.42],[0.56,1.0,0.58]),([0.18,0.24,0.46],[0.44,0.45,0.54]),([0.56,0.60,0.44],[0.83,0.80,0.56])],
         Block::Seagrass=>&[([0.23,0.0,0.24],[0.35,0.60,0.36]),([0.60,0.0,0.52],[0.72,0.82,0.64]),([0.42,0.0,0.68],[0.52,0.43,0.80])],
         Block::Shell=>&[([0.26,0.0,0.30],[0.72,0.20,0.68]),([0.35,0.20,0.36],[0.63,0.34,0.62])],
@@ -759,7 +767,7 @@ fn append_plant(buf:&mut Buf,b:Block,x:i32,y:i32,z:i32) {
                 let mut p=[0.0;3];for a in 0..3 {let f=(n[a].max(0)+cu*u[a]+cv*v[a]) as f32;p[a]=[x,y,z][a] as f32+lo[a]+(hi[a]-lo[a])*f;}
                 let (tx,ty)=face_uv(*face,u,*cu,*cv);
                 buf.pos.push(p);buf.nor.push([n[0] as f32,n[1] as f32,n[2] as f32]);buf.uv.push(tile_uv(b.tile(*face),tx,ty));
-                let l=shade*0.87;buf.col.push([l*0.78,l*0.94,l,1.0]);
+                let l=shade*0.87;buf.col.push(if b.is_crop(){[l,l,l,1.0]}else{[l*0.78,l*0.94,l,1.0]});
             }
             buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
         }
@@ -855,6 +863,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                     continue;
                 }
                 if b.is_item(){continue;}
+                if b.is_crop(){append_plant(&mut solid,b,x,y,z);continue;}
                 if b.is_aquatic_plant(){append_plant(&mut solid,b,x,y,z);}
                 append_surface_detail(&mut solid,pad,b,x,y,z);
                 let is_water = b.is_water();
@@ -997,7 +1006,7 @@ pub fn raycast(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32) -> Op
     let mut t = 0.0;
     while t <= max_dist {
         let b = world.get(cell);
-        if b.is_solid() || b.is_aquatic_plant() {
+        if b.is_solid() || b.is_aquatic_plant() || b.is_crop() {
             return Some((cell, normal));
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {

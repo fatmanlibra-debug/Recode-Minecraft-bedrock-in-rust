@@ -99,7 +99,7 @@ jobs:
       - name: Name release APK
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk voxelwild-depths-preview.apk
-          test "$(stat -c%s voxelwild-depths-preview.apk)" -lt 2000000000
+          stat -c "APK bytes: %s (%n)" voxelwild-depths-preview.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

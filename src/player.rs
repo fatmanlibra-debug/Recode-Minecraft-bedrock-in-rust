@@ -53,12 +53,13 @@ pub struct Hotbar {
     pub recipes: Vec<crate::launch::Recipe>,
     pub recipe_cursor: usize,
     pub catalog_open: bool,
+    pub equipped: Option<Block>,
     pub mining: Option<(IVec3,Block,Block,u8)>,
     pub notice: String,
 }
 
 impl Default for Hotbar {
- fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,mining:None,notice:String::new()}}
+ fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,equipped:None,mining:None,notice:String::new()}}
 }
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
@@ -94,6 +95,7 @@ impl Hotbar {
         }
         self.label_timer=3.0;
     }
+    pub fn protection(&self)->f32{match self.equipped.filter(|&b|self.count(b)>0){Some(Block::ReedVest)=>0.20,Some(Block::IronVest)=>0.45,_=>0.0}}
     pub fn has_selected(&self, block:Block)->bool{self.block()==block&&(!self.survival||self.count(block)>0)}
     pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let n=&mut self.inventory[block as usize]; if *n == 0 { return false; } *n -= 1; true }
 }
@@ -119,6 +121,7 @@ pub struct InitialState {
     pub inventory: [u16; BLOCK_COUNT],
     pub health: f32,
     pub hunger:f32,
+    pub equipped:Option<Block>,
 }
 
 #[derive(Component)]
@@ -156,7 +159,7 @@ pub fn spawn_player(
     if protection.0{hotbar.notice="TEMPORARY SESSION - original save protected".into();hotbar.label_timer=12.0;}
     hotbar.selected = init.slot.min(8);
     hotbar.page = init.page.min(PAGE_COUNT-1);
-    hotbar.inventory = init.inventory;
+    hotbar.inventory = init.inventory;hotbar.equipped=init.equipped;
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
     commands
@@ -487,7 +490,7 @@ fn mining_pulses(block:Block,tool:Block)->Option<u8>{
     })
 }
 pub fn recipe_station(r:crate::launch::Recipe)->Option<Block>{
-    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93=>Some(Block::Workbench),_=>None}
+    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93|94|98|100|101=>Some(Block::Workbench),97|102=>Some(Block::Kiln),_=>None}
 }
 fn near_station(world:&VoxelWorld,eye:Vec3,station:Block)->bool {
     let p=eye.floor().as_ivec3();
@@ -642,7 +645,7 @@ mod inventory_tests {
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::HearthTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);

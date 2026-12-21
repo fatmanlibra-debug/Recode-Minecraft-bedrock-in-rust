@@ -51,6 +51,12 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::single(52,3,89,4),Recipe::double(27,4,20,1,90,4),
         Recipe::double(39,3,65,1,91,2),Recipe::double(41,2,42,2,92,4),
         Recipe::single(18,4,93,4),
+        // Homestead: cultivate sunlight and water, cook grain, store supplies,
+        // establish a camp, then craft stronger defensive equipment.
+        Recipe::double(4,2,76,2,94,1),Recipe::single(1,1,95,2),Recipe::single(38,1,95,2),
+        Recipe::double(96,3,13,1,97,2),Recipe::double(8,6,82,1,98,1),
+        Recipe::double(52,3,62,1,99,1),Recipe::double(52,5,62,2,100,1),
+        Recipe::double(81,5,62,2,101,1),Recipe::double(9,4,13,1,102,4),
 
     ]);
     list
@@ -95,7 +101,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     let moving=input.move_axis.length()>0.15;
     vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
     if input.eat && vitals.hunger<20.0 {
-        for (food,restore) in [(Block::KelpCake,8.0),(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
+        for (food,restore) in [(Block::Flatbread,9.0),(Block::KelpCake,8.0),(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
             if hotbar.consume(food) {
                 vitals.hunger=(vitals.hunger+restore).min(20.0);
                 hotbar.notice=format!("Ate {} (+{} food)",food.name(),restore);hotbar.label_timer=3.0;break;
@@ -134,10 +140,15 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
                 if (center-tf.translation.y).abs()<=1.05 {tf.translation=Vec3::new(next.x,center,next.z);}
             }
         }
-        if distance<1.65 && mob.cooldown<=0.0 {vitals.health=(vitals.health-2.0).max(0.0);mob.cooldown=1.2;}
+        if distance<1.65 && mob.cooldown<=0.0 {vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.cooldown=1.2;}
     }
     if vitals.health<=0.0 {
-        camera.translation=spawn.0+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;p.rafting=false;
+        let mut destination=spawn.0;
+        let feet=destination.floor().as_ivec3();
+        if world.chunks.contains_key(&chunk_of(feet))&&(world.get(feet).is_solid()||world.get(feet+IVec3::Y).is_solid()||!world.get(feet-IVec3::Y).is_solid()){
+            destination=world.find_spawn();
+        }
+        camera.translation=destination+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;p.rafting=false;
         vitals.health=20.0;vitals.hunger=20.0;vitals.oxygen=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn_recursive();}return;
     }
     vitals.spawn_timer+=dt;

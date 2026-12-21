@@ -136,7 +136,7 @@ public final class LauncherActivity extends Activity {
     }
     private String installedVersion() {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(Exception ignored){return "0.12.0";}
+        catch(Exception ignored){return "0.13.0";}
     }
     private TextView muted(LinearLayout root,String copy,int size){
         TextView v=label(copy,size);v.setTextColor(MUTED);root.addView(v);return v;
@@ -152,9 +152,9 @@ public final class LauncherActivity extends Activity {
         GradientDrawable fade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x10000000,0x30000000,0xee101820});
         shade.setBackground(fade);frame.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout copy=vertical();copy.setPadding(dp(16),dp(14),dp(16),dp(15));
-        TextView kicker=label("VERSION 0.12",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
-        TextView headline=heading(copy,"Archipelago",30);headline.setPadding(0,dp(1),0,dp(2));
-        TextView sub=label("Explore the coast. Make your own tools.",14);sub.setTextColor(TEXT);copy.addView(sub);
+        TextView kicker=label("VERSION 0.13",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
+        TextView headline=heading(copy,"Homestead",30);headline.setPadding(0,dp(1),0,dp(2));
+        TextView sub=label("Build a camp. Cultivate the coast.",14);sub.setTextColor(TEXT);copy.addView(sub);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         frame.addView(copy,pos);
         root.addView(frame,new LinearLayout.LayoutParams(-1,dp(176)));
@@ -280,8 +280,11 @@ public final class LauncherActivity extends Activity {
             generation.setSelection(4);modes.setSelection(1);launch(true);
         });
         LinearLayout notes=card(playPage);heading(notes,"What's new",18);
-        muted(notes,"New island and lagoon terrain • 18 new items and building materials • tools and crafting stations • expanded pack catalog",14);
+        muted(notes,"Grow sungrain • secure supplies in crates • equip armor • establish a respawn camp",14);
         button(notes,"View release history",v->showTab(3));
+        LinearLayout guide=card(playPage);heading(guide,"Homestead field guide",18);
+        muted(guide,"Open BLOCKS, then Homestead. Craft a cultivator at the bench; USE on grass or dirt to till, then USE Sungrain Seeds. Crops need daylight and water within four blocks. Hold to harvest.",14);
+        muted(guide,"Supply Crate: aim at the crate, select an item, then USE to store up to ten; MAKE retrieves it. Empty the crate before breaking it. USE a vest to equip it. USE a Camp Mat to set respawn.",14);
 
         heading(worldsPage,"My worlds",24);muted(worldsPage,"Six independent saves. Select a world, then play or change its settings.",14);
         primary(button(worldsPage,"Create new world",v->quickWorld()));
@@ -319,9 +322,10 @@ public final class LauncherActivity extends Activity {
 
         heading(versionsPage,"Installations",25);
         primary(button(versionsPage,"Check for releases",v->versionManager()));
-        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Archipelago "+installedVersion(),19);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Homestead "+installedVersion(),19);
         muted(currentCard,"Current edition • Five terrain editions built in. Your older APKs can remain alongside this one.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Archipelago 0.12.0","com.voxelwild.archipelago012",RELEASES+"/tag/voxelwild-archipelago-0.12.0-1","Previous island edition; back up worlds before returning.");
         editionCard(versionsPage,"Meadow 0.11.0","com.voxelwild.meadow011",RELEASES+"/tag/voxelwild-meadow-0.11.0-2","Previous visual edition; transfer worlds using backup and restore.");
         editionCard(versionsPage,"Horizon 0.10.0","com.voxelwild.horizon010",RELEASES+"/tag/voxelwild-horizon-0.10.0-2","Earlier visual edition; export worlds before restoring here.");
         editionCard(versionsPage,"Clearwater 0.9.0","com.voxelwild.clearwater09",RELEASES+"/tag/voxelwild-clearwater-0.9.0-1","Previous visual release; export your worlds before restoring here.");
@@ -478,7 +482,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.12");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.13");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}
@@ -492,7 +496,7 @@ public final class LauncherActivity extends Activity {
                         JSONObject asset=assets.getJSONObject(k);String link=asset.optString("browser_download_url");
                         String filename=asset.optString("name");
                         if(!filename.endsWith(".apk")||!filename.startsWith("voxelwild-")||!link.startsWith(prefix)
-                           ||!link.endsWith("/"+filename)||asset.optLong("size",Long.MAX_VALUE)>=2000000000L)continue;
+                           ||!link.endsWith("/"+filename))continue;
                         titles.add((release.optBoolean("prerelease")?"Preview · ":"")+release.optString("name",release.optString("tag_name"))+" · "+filename+" · "+(asset.optLong("size")/1000000L)+" MB");
                         links.add(link);
                     }
@@ -755,11 +759,15 @@ public final class LauncherActivity extends Activity {
             case "voxelwild:sea_glass":return 85;case "voxelwild:copper_plate":return 86;case "voxelwild:gold_tile":return 87;
             case "voxelwild:shell_mosaic":return 88;case "voxelwild:reed_panel":return 89;case "voxelwild:moss_brick":return 90;
             case "voxelwild:kelp_cake":return 91;case "voxelwild:coral_mosaic":return 92;case "voxelwild:slate_tile":return 93;
+            case "voxelwild:cultivator":return 94;case "voxelwild:sungrain_seeds":return 95;
+            case "voxelwild:sungrain":return 96;case "voxelwild:sungrain_flatbread":return 97;
+            case "voxelwild:supply_crate":return 98;case "voxelwild:camp_mat":return 99;
+            case "voxelwild:reed_vest":return 100;case "voxelwild:iron_vest":return 101;case "voxelwild:hearth_tile":return 102;
             default:return 0;
         }
     }
     private static int textureTile(String name){
-        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"},{"kelp"},{"seagrass"},{"amber_coral"},{"rose_coral"},{"indigo_coral"},{"spiral_shell"},{"pearl"},{"reef_stone","prismarine"},{"reef_brick"},{"tide_crystal"},{"sea_lamp","sea_lantern"},{"saltstone"},{"driftwood"},{"woven_reed"},{"air_bell"},{"dive_mask"},{"silverfin"},{"cured_fish"},{"reed_raft"},{"fishing_rod"},{"sponge"},{"wet_sponge"},{"shell_tile"},{"rope"},{"anchor"},{"barnacle_stone"},{"sea_salt"},{"vent_stone"},{"sinkwell"},{"salvage_cache"},{"reef_spear"},{"water_jar"},{"fish_jar"},{"sounding_compass"},{"dive_fins"},{"pressure_brick"},{"polished_shell"},{"wooden_handle"},{"stone_pick"},{"iron_pick"},{"copper_hatchet"},{"iron_cutlass"},{"iron_ingot"},{"copper_ingot"},{"crafting_bench"},{"field_kiln"},{"sea_glass"},{"copper_plate"},{"gold_tile"},{"shell_mosaic"},{"reed_panel"},{"moss_brick"},{"kelp_cake"},{"coral_mosaic"},{"slate_tile"}};
+        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"},{"kelp"},{"seagrass"},{"amber_coral"},{"rose_coral"},{"indigo_coral"},{"spiral_shell"},{"pearl"},{"reef_stone","prismarine"},{"reef_brick"},{"tide_crystal"},{"sea_lamp","sea_lantern"},{"saltstone"},{"driftwood"},{"woven_reed"},{"air_bell"},{"dive_mask"},{"silverfin"},{"cured_fish"},{"reed_raft"},{"fishing_rod"},{"sponge"},{"wet_sponge"},{"shell_tile"},{"rope"},{"anchor"},{"barnacle_stone"},{"sea_salt"},{"vent_stone"},{"sinkwell"},{"salvage_cache"},{"reef_spear"},{"water_jar"},{"fish_jar"},{"sounding_compass"},{"dive_fins"},{"pressure_brick"},{"polished_shell"},{"wooden_handle"},{"stone_pick"},{"iron_pick"},{"copper_hatchet"},{"iron_cutlass"},{"iron_ingot"},{"copper_ingot"},{"crafting_bench"},{"field_kiln"},{"sea_glass"},{"copper_plate"},{"gold_tile"},{"shell_mosaic"},{"reed_panel"},{"moss_brick"},{"kelp_cake"},{"coral_mosaic"},{"slate_tile"},{"cultivator"},{"sungrain_seeds"},{"sungrain"},{"sungrain_flatbread"},{"supply_crate"},{"camp_mat"},{"reed_vest"},{"iron_vest"},{"hearth_tile"},{"tilled_earth"},{"crop_shoot"},{"crop_young"},{"crop_ripe"}};
         for(int i=0;i<known.length;i++)for(String k:known[i])if(k.equals(name))return i;
         return -1;
     }
@@ -791,7 +799,7 @@ public final class LauncherActivity extends Activity {
                 JSONArray recipes=recipesOf(p);
                 for(int j=0;j<recipes.length()&&count<128;j++,count++)config.append("recipe=").append(recipes.getString(j)).append('\n');
                 if(p.optInt("palette",0)>0)palette=p.optInt("palette");
-                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<95&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
+                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<108&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
             }
             config.append("palette=").append(palette).append('\n');
             for(Map.Entry<Integer,String> entry:tiles.entrySet())config.append("texture=").append(entry.getKey()).append(',').append(entry.getValue()).append('\n');

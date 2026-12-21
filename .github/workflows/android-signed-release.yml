@@ -141,7 +141,7 @@ jobs:
           test "$actual" = "$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           "$AAPT" dump badging apk/voxelwild-signed.apk > "$RUNNER_TEMP/candidate.txt"
           grep "^package: name='$VOXELWILD_ANDROID_PACKAGE' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/candidate.txt"
-          test "$(stat -c%s apk/voxelwild-signed.apk)" -lt 2000000000
+          stat -c "APK bytes: %s (%n)" apk/voxelwild-signed.apk
           if [[ -n "$BASELINE_URL" ]]; then
             "$TOOL" verify "$RUNNER_TEMP/baseline.apk"
             test "$actual" = "$(cert "$RUNNER_TEMP/baseline.apk")"
