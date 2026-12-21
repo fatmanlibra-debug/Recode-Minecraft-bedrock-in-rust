@@ -35,6 +35,10 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::double(52,3,51,2,57,1),Recipe::double(51,2,62,1,58,1),
         Recipe::double(60,1,13,1,59,1),Recipe::double(44,4,46,1,61,2),
         Recipe::double(14,3,62,1,63,1),Recipe::single(64,2,46,2),
+        Recipe::double(46,3,48,1,66,1), Recipe::double(29,3,63,1,67,1),
+        Recipe::double(14,2,62,1,69,1), Recipe::double(16,2,45,1,70,1),
+        Recipe::double(63,1,48,1,72,1), Recipe::double(52,2,65,2,73,1),
+        Recipe::double(47,3,19,1,74,4), Recipe::single(44,2,75,1),
     ]);
     list
 }
@@ -74,7 +78,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         camera.translation.distance_squared(p.as_vec3()+Vec3::splat(0.5))<6.25
     })));
     let drain=if hotbar.count(Block::DiveMask)>0 {0.55}else{1.5};
-    vitals.oxygen=(vitals.oxygen+if submerged && !near_bell {-drain*dt} else {7.0*dt}).clamp(0.0,20.0);
+    vitals.oxygen=(vitals.oxygen+if submerged && !near_bell && world.vertical_current(camera.translation)<=0.0 {-drain*dt} else {7.0*dt}).clamp(0.0,20.0);
     let moving=input.move_axis.length()>0.15;
     vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
     if input.eat && vitals.hunger<20.0 {
