@@ -17,15 +17,19 @@ pub struct LaunchConfig {
     pub recipes:Vec<Recipe>,pub textures:HashMap<usize,Vec<u8>>,
 }
 impl Default for LaunchConfig {
-    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:2,palette:0,expedition:false,recipes:Vec::new(),textures:HashMap::new()}}
+    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:3,palette:0,expedition:false,recipes:Vec::new(),textures:HashMap::new()}}
 }
 pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
-    {PathBuf::from("/data/data/com.voxelwild.game/files")}
+    {
+        // Build and packaging select the same whitelisted package; the default is QA only.
+        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.meadow011");
+        PathBuf::from("/data/data").join(package).join("files")
+    }
     #[cfg(not(target_os="android"))]
-    {directories::ProjectDirs::from("com","RustVoxel","Sandbox").map(|p|p.data_local_dir().to_path_buf()).unwrap_or_else(||PathBuf::from("."))}
+    {directories::ProjectDirs::from("com","RustVoxel","SandboxDepthsPreview").map(|p|p.data_local_dir().to_path_buf()).unwrap_or_else(||PathBuf::from("."))}
 }
-fn valid_block(id:u16)->bool {id>0 && (id as usize)<BLOCK_COUNT && id!=10 && id!=11}
+fn valid_block(id:u16)->bool {id>0 && (id as usize)<BLOCK_COUNT && id!=10 && id!=11 && id!=68 && id!=71}
 fn decode_rgb(hex:&str)->Option<Vec<u8>> {
     if hex.len()!=TILE_PX*TILE_PX*6 || !hex.is_ascii(){return None;}
     (0..hex.len()).step_by(2).map(|i|u8::from_str_radix(&hex[i..i+2],16).ok()).collect()
@@ -40,7 +44,7 @@ impl LaunchConfig {
                 "seed"=>if let Ok(v)=value.parse(){c.seed=v;},
                 "survival"=>c.survival=value=="1",
                 "graphics"=>if let Ok(v)=value.parse::<u8>(){if v<3 {c.graphics=v;}},
-                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=2 {c.generator=v;}},
+                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=3 {c.generator=v;}},
                 "expedition"=>c.expedition=value=="1",
                 "palette"=>if let Ok(v)=value.parse::<u8>(){if v<=2 {c.palette=v;}},
                 "recipe"=>{
@@ -77,6 +81,11 @@ mod tests{
         let c=LaunchConfig::parse("slot=3\nseed=4294967295\nsurvival=1\ngraphics=2\ngenerator=0\nrecipe=6,1,8,4\nrecipe=3,2,37,1,13,1\nrecipe=255,1,8,4\nrecipe=1,0,2,1");
         assert_eq!(c.slot,3);assert_eq!(c.seed,u32::MAX);assert!(c.survival);assert_eq!(c.generator,0);
         assert_eq!(c.recipes,vec![Recipe::single(6,1,8,4),Recipe::double(3,2,13,1,37,1)]);
+    }
+    #[test] fn depths_profile_and_generated_only_items(){
+        let c=LaunchConfig::parse("generator=3\nrecipe=46,1,68,1\nrecipe=70,1,71,1\nrecipe=46,3,66,1");
+        assert_eq!(c.generator,3);
+        assert_eq!(c.recipes,vec![Recipe::single(46,3,66,1)]);
     }
     #[test] fn texture_validation(){
         let valid="aabbcc".repeat(256);

@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# Installs the APK, launches it, and verifies the game remains the foreground activity.
+set -euo pipefail
+APK="$1"
+PKG=com.voxelwild.mobile.qa
+ACTIVITY="$PKG/com.example.rustvoxelsandbox.LauncherActivity"
+diagnose_failure() {
+  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
+  adb logcat -d > smoke-logcat.txt || true
+  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.mobile.qa' smoke-logcat.txt | tail -100 || true
+  adb exec-out screencap -p > smoke-screenshot.png || true
+  if [ -f locker.xml ]; then cat locker.xml; fi
+}
+trap diagnose_failure ERR
+launch_native() {
+  adb shell am start -W -n "$ACTIVITY"
+}
+
+adb install -r "$APK" || { echo "INSTALL FAILED"; exit 1; }
+adb logcat -c
+# Test emulator only: suppress Android’s one-time fullscreen onboarding overlay.
+# It otherwise intercepts gameplay input even though MainActivity is foreground.
+adb shell settings put secure immersive_mode_confirmations confirmed
+launch_native
+# Fresh install: prove the native launcher and built-in behavior locker actually work.
+tap_text() {
+  local LABEL="$1"
+  for attempt in {1..12}; do
+    sleep 1
+    adb shell uiautomator dump /sdcard/locker.xml >/dev/null || continue
+    adb pull /sdcard/locker.xml locker.xml >/dev/null
+    C=$(python3 - "$LABEL" <<'PY_UI'
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse("locker.xml").iter("node"):
+    if n.get("text","")==sys.argv[1]:
+        a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(a)==4 and a[2]>a[0] and a[3]>a[1]:
+            print((a[0]+a[2])//2,(a[1]+a[3])//2)
+            break
+PY_UI
+)
+    if [ -n "$C" ]; then adb shell input tap $C; return 0; fi
+    if [[ "$LABEL" != "Play" && "$LABEL" != "Locker" && "$LABEL" != "Versions" ]]; then
+      size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+      w=${size%x*};h=${size#*x}
+      adb shell input swipe $((w/2)) $((h*70/100)) $((w/2)) $((h*29/100)) 350 || true
+    fi
+  done
+  echo "Launcher control unavailable: $LABEL"; return 1
+}
+tap_text Locker
+tap_text 'Install & activate'
+adb exec-out screencap -p > locker-screenshot.png
+tap_text Versions
+adb exec-out screencap -p > versions-screenshot.png
+tap_text Play
+adb exec-out screencap -p > launcher-screenshot.png
+# Find native launch button by accessibility bounds, scrolling when needed.
+play_found=0
+for attempt in 1 2 3 4 5; do
+  sleep 2
+  adb shell uiautomator dump /sdcard/launcher.xml >/dev/null
+  adb pull /sdcard/launcher.xml launcher.xml >/dev/null
+  COORDS=$(python3 - <<'PY'
+import re, xml.etree.ElementTree as ET
+for n in ET.parse("launcher.xml").iter("node"):
+    if n.get("text","") == "PLAY WORLD":
+        a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(a)==4 and a[2]>a[0] and a[3]>a[1]:
+            print((a[0]+a[2])//2,(a[1]+a[3])//2)
+            break
+PY
+  )
+  if [ -n "$COORDS" ]; then
+    adb shell input tap $COORDS
+    play_found=1
+    break
+  fi
+  SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  W=$(echo "$SIZE" | cut -dx -f1); H=$(echo "$SIZE" | cut -dx -f2)
+  adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/4)) 400
+done
+if [ "$play_found" != 1 ]; then echo "Launcher PLAY WORLD button not found"; exit 1; fi
+sleep 5
+adb shell run-as "$PKG" cat files/launch.txt > launch-profile.txt
+grep -q "^survival=1$" launch-profile.txt
+grep -q "^generator=3$" launch-profile.txt
+grep -q "^recipe=4,2,27,2$" launch-profile.txt
+# Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
+sleep 2
+if adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
+  adb pull /sdcard/window.xml window.xml >/dev/null 2>&1 || true
+  BOUNDS=$(grep -oE 'text="Got it"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' window.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 || true)
+  if [ -n "$BOUNDS" ]; then
+    X1=$(echo "$BOUNDS" | sed -E 's/\[([0-9]+),.*/\1/')
+    Y1=$(echo "$BOUNDS" | sed -E 's/\[[0-9]+,([0-9]+)\].*/\1/')
+    X2=$(echo "$BOUNDS" | sed -E 's/.*\]\[([0-9]+),.*/\1/')
+    Y2=$(echo "$BOUNDS" | sed -E 's/.*\,([0-9]+)\].*/\1/')
+    adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2)) || true
+  fi
+fi
+sleep 3
+
+dump_shot() {
+  # Prints a downscaled JPEG as base64 so the picture can be read from the CI log.
+  local name="$1"
+  adb exec-out screencap -p > "$name.png" || return 0
+  if command -v convert >/dev/null 2>&1; then
+    convert "$name.png" -resize 960x -quality 55 "$name.jpg" && cp "$name.jpg" "$name.out"
+  else
+    cp "$name.png" "$name.out"
+  fi
+  echo "===IMG $name BEGIN==="
+  base64 -w 200 "$name.out"
+  echo "===IMG $name END==="
+}
+
+dump_shot shot1_start
+# wm size reports the natural portrait panel, even when the app is in landscape.
+# Read the actual landscape frame size from the PNG IHDR and stay away from OS gesture edges.
+read -r W H < <(python3 - <<'PY'
+import struct
+with open("shot1_start.png", "rb") as f:
+    header = f.read(24)
+assert header[:8] == b"\x89PNG\r\n\x1a\n", "Missing valid screenshot"
+print(*struct.unpack(">II", header[16:24]))
+PY
+)
+echo "Game screenshot dimensions: ${W}x${H}"
+if [ "$W" -le "$H" ]; then
+  echo "SMOKE TEST FAILED: game did not enter landscape"
+  exit 1
+fi
+require_game_foreground() {
+  local state
+  state=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
+  if ! echo "$state" | grep -q "$PKG.*MainActivity"; then
+    echo "SMOKE TEST FAILED: game lost foreground at $1: $state"
+    adb logcat -d > smoke-logcat.txt
+    exit 1
+  fi
+}
+require_game_foreground start
+adb shell input swipe $((W/5)) $((H*65/100)) $((W/5)) $((H*45/100)) 1000
+adb shell input swipe $((W*3/4)) $((H*45/100)) $((W*85/100)) $((H*45/100)) 1000
+sleep 2
+dump_shot shot2_moving
+require_game_foreground movement
+adb shell input tap $((W*65/100)) $((H*45/100))
+sleep 2
+dump_shot shot3_after_tap
+require_game_foreground interaction
+# Retain a short multi-frame sequence for inspection of intermittent visual defects.
+for frame in 1 2 3 4; do
+  adb exec-out screencap -p > "stationary-$frame.png"
+  sleep 0.3
+done
+
+PID=$(adb shell pidof "$PKG:game" | tr -d '\r')
+ACTIVITY_STATE=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -1 || true)
+adb exec-out screencap -p > smoke-screenshot.png || true
+adb logcat -d > smoke-logcat.txt
+
+echo "===== foreground activity ====="
+echo "$ACTIVITY_STATE"
+echo "===== relevant log lines ====="
+grep -E "AndroidRuntime|FATAL|panicked|RustStdoutStderr|bevy|wgpu|SIGSEGV|SIGABRT|Abort message|dlopen|UnsatisfiedLink|$PKG" smoke-logcat.txt | tail -120 || true
+echo "===== end log ====="
+
+if [ -z "$PID" ]; then
+  echo "SMOKE TEST FAILED: app process is not running"
+  exit 1
+fi
+if ! echo "$ACTIVITY_STATE" | grep -q "MainActivity"; then
+  echo "SMOKE TEST FAILED: game activity is not in the foreground"
+  exit 1
+fi
+if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT' smoke-logcat.txt; then
+  echo "SMOKE TEST FAILED: crash or Bevy panic detected in logcat"
+  exit 1
+fi
+echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
+
+
+# Independent new-world reef expedition: proves launcher selection reaches actual underwater gameplay.
+# Clear only the isolated CI emulator installation, never a user's phone.
+adb shell pm clear "$PKG"
+adb logcat -c
+launch_native
+tap_text 'START REEF EXPEDITION'
+sleep 8
+adb shell run-as "$PKG" cat files/launch.txt > reef-profile.txt
+grep -q '^generator=3$' reef-profile.txt
+grep -q '^expedition=1$' reef-profile.txt
+grep -q '^survival=1$' reef-profile.txt
+require_game_foreground reef-start
+for attempt in 1 2 3 4; do
+  adb logcat -d > reef-logcat.txt
+  grep -q 'TIDES_ENV submerged=true' reef-logcat.txt && break
+  sleep 2
+done
+grep -q 'TIDES_ENV submerged=true' reef-logcat.txt
+adb exec-out screencap -p > reef-start.png
+for frame in 1 2 3 4; do
+  adb exec-out screencap -p > "reef-stationary-$frame.png"
+  sleep 0.3
+done
+# Dive and turn; mobile swim controls are visible while immersed.
+adb shell input swipe $((W*79/100)) $((H*76/100)) $((W*79/100)) $((H*76/100)) 1000
+adb shell input swipe $((W*67/100)) $((H*46/100)) $((W*78/100)) $((H*51/100)) 900
+sleep 2
+require_game_foreground reef-movement
+adb exec-out screencap -p > reef-moving.png
+adb logcat -d > reef-logcat.txt
+if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT' reef-logcat.txt; then
+  echo "REEF SMOKE FAILED: crash or Bevy panic";exit 1
+fi
+echo "REEF SMOKE PASSED: actual submerged state and gameplay foreground"

@@ -1,0 +1,221 @@
+//! Clearwater texture set: original, deterministic sixteen-pixel material tiles.
+//! Deliberate clusters, bevels and directional grain replace per-pixel white noise.
+//! IDs and dimensions remain unchanged for existing worlds and imported packs.
+use crate::blocks::*;
+
+type Rgb=[u8;3];
+fn rgb(p:Rgb)->[u8;4]{[p[0],p[1],p[2],255]}
+fn tint(p:Rgb,t:i32)->[u8;4]{rgb(p.map(|v|(v as i32+t).clamp(0,255) as u8))}
+fn mix(a:Rgb,b:Rgb,k:f32)->Rgb{std::array::from_fn(|i|(a[i] as f32*(1.-k)+b[i] as f32*k).round() as u8)}
+fn h(x:i32,y:i32,s:u32)->f32{hash2(x,y,s)}
+fn variation(x:i32,y:i32,s:u32)->i32{
+    // Sparse detail on broad, low-contrast patches: stable even when minified.
+    ((h(x/3,y/3,s)-0.5)*14.0+(h(x,y,s+91)-0.5)*5.0).round() as i32
+}
+// Periodic, irregular mineral/leaf clusters. Neighbouring tiles join
+// visually without a rigid grid; seeded centers are shared across tile edges.
+fn patch(x:i32,y:i32,seed:u32)->(f32,f32) {
+    let (cx,cy)=(x.div_euclid(4),y.div_euclid(4));
+    let mut nearest=100.0; let mut value=0.0;
+    for gy in cy-1..=cy+1 {for gx in cx-1..=cx+1{
+        let (u,v)=(gx.rem_euclid(4),gy.rem_euclid(4));
+        let px=(gx*4) as f32+0.5+3.0*h(u,v,seed);
+        let py=(gy*4) as f32+0.5+3.0*h(u,v,seed+1);
+        let d=(x as f32-px).powi(2)+(y as f32-py).powi(2);
+        if d<nearest{nearest=d;value=h(u,v,seed+2);}
+    }}
+    (nearest,value)
+}
+fn mineral(x:i32,y:i32,seed:u32,base:Rgb,dark:Rgb,light:Rgb)->[u8;4]{
+    let (d,a)=patch(x,y,seed);
+    let p=if a<0.25{mix(base,dark,0.62)}else if a>0.72{mix(base,light,0.58)}else{base};
+    tint(p,variation(x,y,seed)/2+if d<1.4{4}else{0})
+}
+fn stone(x:i32,y:i32,seed:u32,p:Rgb)->[u8;4]{
+    mineral(x,y,seed,p,p.map(|v|v.saturating_sub(30)),p.map(|v|v.saturating_add(25)))
+}
+fn soil(x:i32,y:i32,seed:u32,base:Rgb,pebble:Rgb)->[u8;4]{
+    let cx=x.div_euclid(4);let cy=y.div_euclid(4);
+    let dot_x=(h(cx,cy,seed)*3.0) as i32+1;
+    let dot_y=(h(cx,cy,seed+4)*3.0) as i32+1;
+    let d=(x%4-dot_x).abs()+(y%4-dot_y).abs();
+    let p=if d==0&&h(cx,cy,seed+5)>0.47{pebble}else{base};
+    tint(p,variation(x,y,seed))
+}
+fn foliage(x:i32,y:i32,seed:u32,shade:Rgb,mid:Rgb,tip:Rgb)->[u8;4]{
+    let (d,a)=patch(x,y,seed);
+    let base=if a<0.22 {mix(mid,shade,0.73)} else if a>0.72 {mix(mid,tip,0.78)} else {mid};
+    let micro=h(x,y,seed+41);
+    let p=if d<1.30&&micro>0.48 {mix(base,tip,0.50)}
+        else if micro<0.12 {mix(base,shade,0.48)}else{base};
+    tint(p,variation(x,y,seed)/3)
+}
+fn bark(x:i32,y:i32,seed:u32,base:Rgb,deep:Rgb,light:Rgb)->[u8;4]{
+    let bend=((y/5)+(h(x/4,0,seed)*3.) as i32)%3;
+    let n=(x+bend)%5;
+    let p=if n==0{deep}else if n==1{light}else if n==4&&h(x/5,y/4,seed)>0.64{deep}else{base};
+    tint(p,variation(x,y,seed))
+}
+fn rings(x:i32,y:i32,base:Rgb,edge:Rgb,light:Rgb)->[u8;4]{
+    let dx=(x as f32-7.5).abs();let dy=(y as f32-7.5).abs();
+    let r=(dx.max(dy)*0.76+(dx*dx+dy*dy).sqrt()*0.24).floor() as i32;
+    tint(if x==0||y==0||x==15||y==15||r>=7{edge}else if r%3==0{mix(base,edge,0.3)}else if r%3==1{light}else{base},variation(x,y,22)/2)
+}
+fn slats(x:i32,y:i32,p:Rgb,seed:u32)->[u8;4]{
+    let row=y/4;let join=(row*5+3)%16;
+    if y%4==3||x==join{return tint(p,-44)}
+    let bevel=if y%4==0||x==(join+1)%16 {14}else if y%4==2{-7}else{0};
+    let grain=if (x+row*3)%7<3&&h(x/5,row,seed)>0.4{-8}else{4};
+    tint(p,bevel+grain+((h(row,0,seed)-0.5)*18.) as i32+variation(x,y,seed)/2)
+}
+fn masonry(x:i32,y:i32,base:Rgb,mortar:Rgb,w:i32,height:i32,seed:u32)->[u8;4]{
+    let row=y/height;let xx=x+(row%2)*w/2;let u=xx%w;let v=y%height;
+    if u==w-1||v==height-1{return tint(mortar,variation(x,y,seed)/2)}
+    let bevel=if u==0||v==0{15}else if u==w-2||v==height-2{-10}else{0};
+    tint(base,bevel+((h(xx/w,row,seed)-0.5)*20.0) as i32+variation(x,y,seed)/2)
+}
+fn cobbles(x:i32,y:i32,base:Rgb,seed:u32)->[u8;4]{
+    // Four staggered irregular stones per row with bevelled edges; no square grid.
+    let row=y/5;let off=(row%2)*3;let xx=x+off;
+    let local=xx%6;let v=y%5;
+    let corner=(v==0||v==4)&&(local==0||local>=4);
+    let stone=((h(xx/6,row,seed)-0.5)*35.) as i32;
+    tint(base,if v==4||local==5||corner{-38}else if v==0||local==0{stone+17}else if local==4||v==3{stone-10}else{stone+variation(x,y,seed)})
+}
+fn ore(x:i32,y:i32,host:Rgb,gem:Rgb,seed:u32)->[u8;4]{
+    // Small asymmetrical embedded veins, not random square speckles.
+    let shift=(seed%5) as i32-2;
+    let a=[(3,4),(11,3),(7,9),(12,13),(2,13)];
+    for (i,(cx,cy)) in a.into_iter().enumerate(){
+        let dx=(x-cx-shift).abs();let dy=(y-cy).abs();
+        if dx+dy*2<=3+(i%2) as i32{
+            return tint(gem,if y<cy{20}else if dy==0&&dx<2{7}else{-18});
+        }
+    }
+    stone(x,y,seed,host)
+}
+fn patterned(x:i32,y:i32,base:Rgb,seed:u32,style:u8)->[u8;4]{
+    let d=match style{
+        0=>if (x+y*2)%9==0 {18}else if (x+y*2)%9==1{-11}else{0}, // crystal strata
+        1=>if (x+y/2)%5==0 {-25}else if (x+y/2)%5==1{12}else{0}, // reed grain
+        2=>if y%6==0 {-17}else if y%6==1{9}else{0}, // layered sediment
+        3=>{let a=h(x/3,y/3,seed);if a<0.24{-30}else if a>0.78{12}else{0}}, // porous
+        _=>0
+    };
+    tint(base,d+variation(x,y,seed))
+}
+fn hardware(x:i32,y:i32,base:Rgb,inset:Rgb,seed:u32)->[u8;4]{
+    let edge=x.min(15-x).min(y.min(15-y));
+    let p=if edge<=1{base}else if edge==2{mix(base,inset,0.30)}else if x==3||y==3{mix(inset,[255,255,230],0.22)}else if x==12||y==12{mix(inset,base,0.45)}else{inset};
+    tint(p,variation(x,y,seed)/2)
+}
+fn coral(x:i32,y:i32,base:Rgb,seed:u32)->[u8;4]{
+    let cx=x%5-2;let cy=y%5-2;
+    let d=cx.abs()+cy.abs();
+    tint(base,if d==0{-44}else if d<=2{16}else{-6}+variation(x,y,seed))
+}
+fn icon(tile:usize,x:i32,y:i32)->[u8;4]{
+    let bg=[28,39,44];let steel=[161,189,185];let wood=[149,112,66];let gold=[223,181,98];
+    let dx=x-7;let dy=y-7;
+    let (draw,color)=match tile{
+        T_DIVE_MASK=>((2..=13).contains(&x)&&(5..=10).contains(&y),if y==5||y==10||x==7||x==2||x==13{steel}else{[69,139,155]}),
+        T_FISH|T_DRIED_FISH=>((dx.abs()<=5&&dy.abs()<=2)||(x>=11&&(y-7).abs()<=x-10),if tile==T_FISH{[108,179,198]}else{[190,135,79]}),
+        T_RAFT=>((2..=13).contains(&x)&&(4..=12).contains(&y),if y%3==1||x==4||x==11{[96,69,44]}else{wood}),
+        T_FISHING_ROD=>((x+y-15).abs()<=1||x==12&&(2..=11).contains(&y),if x>=12{steel}else{wood}),
+        T_REEF_SPEAR=>((x+y-15).abs()<=1||x>=9&&y<=5&&(x+y-13).abs()<=3,if x>=9&&y<=5{steel}else{wood}),
+        T_WATER_JAR|T_FISH_JAR=>((3..=12).contains(&x)&&(3..=13).contains(&y),if y<=4||x==3||x==12||y==13{steel}else if tile==T_FISH_JAR&&dx.abs()+dy.abs()<=3{gold}else{[59,124,145]}),
+        T_SOUNDING_COMPASS=>(dx*dx+dy*dy<39,if (dx+dy).abs()<=1{[196,101,72]}else if dx*dx+dy*dy>25{gold}else{[64,97,102]}),
+        T_DIVE_FINS=>((x==3||x==4||x==10||x==11)&&(2..=6).contains(&y)||(2..=6).contains(&x)&&(6..=13).contains(&y)||(9..=13).contains(&x)&&(6..=13).contains(&y),[76,147,144]),
+        T_PEARL=>(dx*dx+dy*dy<27,if dx+dy<0{[224,238,220]}else{[160,192,187]}),
+        T_SEA_SALT=>(dy>=-4&&dy<=5&&dx.abs()<=2+((dy+4)/2),[223,220,191]),
+        _=>(dx.abs()<=5&&dy.abs()<=5,steel),
+    };
+    if draw{tint(color,if y<6{12}else if y>10{-16}else{0})}else{rgb(bg)}
+}
+pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
+    let s=tile as u32*37+17;
+    match tile {
+        T_GRASS_TOP=>foliage(x,y,s,[60,104,44],[106,154,67],[132,180,83]),
+        T_DIRT=>soil(x,y,s,[124,85,55],[157,116,76]),
+        T_GRASS_SIDE=>{
+            let edge=3+((h(x,1,87)*3.) as i32)+if x%7==3{1}else{0};
+            if y<edge{foliage(x,y,17,[60,104,44],[106,154,67],[132,180,83])}
+            else if y==edge{tint([120,83,54],-17)}
+            else{soil(x,y,91,[124,85,55],[157,116,76])}
+        }
+        T_STONE=>stone(x,y,s,[124,129,128]),
+        T_COBBLE=>cobbles(x,y,[116,121,119],s),
+        T_SAND=>soil(x,y,s,[218,195,143],[232,213,167]),
+        T_LOG_SIDE=>bark(x,y,s,[111,78,49],[70,48,32],[147,108,65]),
+        T_LOG_TOP=>rings(x,y,[175,130,79],[90,62,38],[194,153,99]),
+        T_LEAVES=>foliage(x,y,s,[38,76,33],[65,118,46],[105,151,65]),
+        T_PLANKS=>slats(x,y,[180,137,86],s),
+        T_BRICKS=>masonry(x,y,[158,77,59],[98,92,83],8,4,s),
+        T_BEDROCK=>cobbles(x,y,[65,72,75],s),
+        T_WATER=>water_pixel(x,y),
+        T_SNOW=>stone(x,y,s,[224,234,232]),
+        T_COAL=>ore(x,y,[124,129,128],[49,53,54],s),
+        T_IRON=>ore(x,y,[124,129,128],[193,152,113],s),
+        T_GRAVEL=>cobbles(x,y,[129,117,106],s),
+        T_CLAY=>stone(x,y,s,[151,166,171]),
+        T_SANDSTONE=>patterned(x,y,[195,169,116],s,2),
+        T_SLATE=>patterned(x,y,[82,96,109],s,2),
+        T_COPPER=>ore(x,y,[112,123,120],[181,107,68],s),
+        T_MOSS=>foliage(x,y,s,[48,79,45],[78,111,51],[111,137,66]),
+        T_PINE_LOG=>bark(x,y,s,[82,57,40],[48,34,28],[111,79,53]),
+        T_PINE_LEAVES=>foliage(x,y,s,[28,67,55],[46,95,75],[71,126,89]),
+        T_BIRCH_LOG=>bark(x,y,s,[203,197,167],[78,79,71],[225,219,189]),
+        T_BIRCH_LEAVES=>foliage(x,y,s,[65,94,37],[104,139,54],[142,169,69]),
+        T_PINE_PLANKS=>slats(x,y,[116,81,52],s),
+        T_BIRCH_PLANKS=>slats(x,y,[202,177,120],s),
+        T_STONE_BRICKS=>masonry(x,y,[124,132,133],[65,73,78],8,5,s),
+        T_SAND_BRICKS=>masonry(x,y,[199,169,112],[128,104,74],8,5,s),
+        T_BASALT=>bark(x,y,s,[57,66,73],[34,42,48],[83,91,94]),
+        T_GRANITE=>stone(x,y,s,[151,105,89]),
+        T_GOLD=>ore(x,y,[91,105,114],[218,166,64],s),
+        T_QUARTZ=>ore(x,y,[101,110,118],[223,213,185],s),
+        T_CRYSTAL=>ore(x,y,[87,96,106],[155,114,199],s),
+        T_ICE=>patterned(x,y,[133,190,210],s,0),
+        T_PACKED_SNOW=>stone(x,y,s,[193,218,226]),
+        T_TERRACOTTA=>patterned(x,y,[169,94,72],s,2),
+        T_LANTERN=>hardware(x,y,[96,71,48],[239,191,87],s),
+        T_BERRY=>if (x%5==1&&y%4==1)||(x%7==2&&y%6==3){tint([185,64,81],8)}else{foliage(x,y,s,[37,79,48],[63,115,59],[104,151,76])},
+        T_KELP=>patterned(x,y,[63,116,74],s,1),
+        T_SEAGRASS=>patterned(x,y,[97,157,80],s,1),
+        T_AMBER_CORAL=>coral(x,y,[215,133,68],s),
+        T_ROSE_CORAL=>coral(x,y,[199,93,123],s),
+        T_INDIGO_CORAL=>coral(x,y,[118,116,187],s),
+        T_SHELL=>rings(x,y,[210,178,142],[154,125,97],[231,213,180]),
+        T_REEF_STONE=>cobbles(x,y,[80,144,132],s),
+        T_REEF_BRICK=>masonry(x,y,[84,151,142],[42,88,85],8,5,s),
+        T_TIDE_CRYSTAL=>patterned(x,y,[85,185,187],s,0),
+        T_SEA_LAMP=>hardware(x,y,[63,112,111],[171,221,185],s),
+        T_SALTSTONE=>stone(x,y,s,[188,204,191]),
+        T_DRIFTWOOD=>bark(x,y,s,[133,111,83],[83,69,52],[169,144,109]),
+        T_WOVEN_REED=>patterned(x,y,[154,165,90],s,1),
+        T_AIR_BELL=>hardware(x,y,[78,117,132],[158,200,205],s),
+        T_SPONGE=>patterned(x,y,[201,177,75],s,3),
+        T_WET_SPONGE=>patterned(x,y,[125,146,69],s,3),
+        T_SHELL_TILE=>masonry(x,y,[218,196,174],[141,126,113],4,4,s),
+        T_ROPE=>patterned(x,y,[161,132,76],s,1),
+        T_ANCHOR=>hardware(x,y,[63,84,94],[131,151,155],s),
+        T_BARNACLE_STONE=>ore(x,y,[99,132,127],[202,196,166],s),
+        T_VENT_STONE=>hardware(x,y,[71,90,94],[65,151,135],s),
+        T_SINKWELL=>hardware(x,y,[90,91,105],[36,61,81],s),
+        T_SALVAGE_CACHE=>hardware(x,y,[84,121,116],[140,105,63],s),
+        T_PRESSURE_BRICK=>masonry(x,y,[66,106,116],[38,65,73],8,5,s),
+        T_POLISHED_SHELL=>patterned(x,y,[206,204,185],s,0),
+        T_DIVE_MASK|T_FISH|T_DRIED_FISH|T_RAFT|T_FISHING_ROD|T_PEARL|T_SEA_SALT|T_REEF_SPEAR|T_WATER_JAR|T_FISH_JAR|T_SOUNDING_COMPASS|T_DIVE_FINS=>icon(tile,x,y),
+        _=>rgb([72,81,84]),
+    }
+}
+/// Original stationary, seamless rippled water texture. Low contrast and no temporal phase.
+pub fn water_pixel(x:i32,y:i32)->[u8;4]{
+    let x=x.rem_euclid(16);let y=y.rem_euclid(16);
+    let bend=[0,0,1,2,2,2,1,0,0,-1,-2,-2,-1,-1,0,0][x as usize];
+    let broad=(y+bend).rem_euclid(8);
+    let fine=(x+2*y).rem_euclid(11);
+    let amount=if broad==0 && x.rem_euclid(8)<6 {13} else if broad==1 {4}
+        else if broad==5&&fine<6{-8}else{0};
+    tint([54,132,174],amount)
+}

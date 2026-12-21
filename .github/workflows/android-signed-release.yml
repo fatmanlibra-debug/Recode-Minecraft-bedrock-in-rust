@@ -1,0 +1,162 @@
+name: Android - signed release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      package_id:
+        description: Application identity (legacy requires matching original key)
+        required: true
+        type: choice
+        options:
+          - com.voxelwild.mobile
+          - com.voxelwild.game
+          - com.voxelwild.tides08
+          - com.voxelwild.depthspreview
+      version_code:
+        description: Increasing Android version code (first Mobile release is 10)
+        required: true
+        default: '10'
+        type: string
+      version_name:
+        description: Displayed version
+        required: true
+        default: '0.8.2'
+        type: string
+      baseline_url:
+        description: Prior published APK URL (required after first Mobile release)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VOXELWILD_ANDROID_PACKAGE: ${{ inputs.package_id }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      VERSION_NAME: ${{ inputs.version_name }}
+      BASELINE_URL: ${{ inputs.baseline_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Package libc++_shared.so
+        run: |
+          SYSROOT="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SYSROOT/x86_64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86_64/
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Validate release metadata and prepare private signing key
+        env:
+          KEY_B64: ${{ secrets.VOXELWILD_KEYSTORE_B64 }}
+          EXPECTED_CERT: ${{ secrets.VOXELWILD_CERT_SHA256 }}
+          VOXELWILD_KEYSTORE_PASSWORD: ${{ secrets.VOXELWILD_KEYSTORE_PASSWORD }}
+          VOXELWILD_KEY_ALIAS: ${{ secrets.VOXELWILD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( VERSION_CODE >= 10 && VERSION_CODE <= 2100000000 ))
+          [[ "$VERSION_NAME" =~ ^[0-9]+[.][0-9]+[.][0-9]+([-][A-Za-z0-9.-]+)?$ ]]
+          if [[ -z "$BASELINE_URL" ]]; then
+            [[ "$VOXELWILD_ANDROID_PACKAGE" == com.voxelwild.mobile && "$VERSION_CODE" == 10 ]]
+          else
+            [[ "$BASELINE_URL" == https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/* ]]
+          fi
+          test -n "$KEY_B64" && test -n "$EXPECTED_CERT" && test -n "$VOXELWILD_KEYSTORE_PASSWORD" && test -n "$VOXELWILD_KEY_ALIAS"
+          umask 077
+          printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/voxelwild-release.p12"
+          if [[ -n "$BASELINE_URL" ]]; then curl --fail --location --retry 3 "$BASELINE_URL" -o "$RUNNER_TEMP/baseline.apk"; fi
+      - name: Assemble private-key signed release
+        working-directory: android
+        env:
+          VOXELWILD_KEYSTORE_PASSWORD: ${{ secrets.VOXELWILD_KEYSTORE_PASSWORD }}
+          VOXELWILD_KEY_ALIAS: ${{ secrets.VOXELWILD_KEY_ALIAS }}
+        run: |
+          export VOXELWILD_KEYSTORE_PATH="$RUNNER_TEMP/voxelwild-release.p12"
+          gradle assembleRelease "-PvoxelwildApplicationId=$VOXELWILD_ANDROID_PACKAGE" "-PvoxelwildVersionCode=$VERSION_CODE" "-PvoxelwildVersionName=$VERSION_NAME"
+          mkdir -p ../apk
+          cp app/build/outputs/apk/release/app-release.apk ../apk/voxelwild-signed.apk
+      - name: Verify signing certificate and backward-update compatibility
+        env:
+          EXPECTED_CERT: ${{ secrets.VOXELWILD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          TOOL=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          AAPT=$(dirname "$TOOL")/aapt
+          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
+          "$TOOL" verify apk/voxelwild-signed.apk
+          actual=$(cert apk/voxelwild-signed.apk)
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
+          test "$actual" = "$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          "$AAPT" dump badging apk/voxelwild-signed.apk > "$RUNNER_TEMP/candidate.txt"
+          grep "^package: name='$VOXELWILD_ANDROID_PACKAGE' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/candidate.txt"
+          test "$(stat -c%s apk/voxelwild-signed.apk)" -lt 2000000000
+          if [[ -n "$BASELINE_URL" ]]; then
+            "$TOOL" verify "$RUNNER_TEMP/baseline.apk"
+            test "$actual" = "$(cert "$RUNNER_TEMP/baseline.apk")"
+            "$AAPT" dump badging "$RUNNER_TEMP/baseline.apk" > "$RUNNER_TEMP/baseline.txt"
+            grep "^package: name='$VOXELWILD_ANDROID_PACKAGE'" "$RUNNER_TEMP/baseline.txt"
+            old=$(sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/baseline.txt")
+            [[ "$old" =~ ^[0-9]+$ ]] && (( VERSION_CODE > old ))
+          fi
+          cd apk
+          sha256sum voxelwild-signed.apk > SHA256SUMS.txt
+      - name: Remove private key from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/voxelwild-release.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-candidate
+          path: apk/
+          if-no-files-found: error

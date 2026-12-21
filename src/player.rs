@@ -7,8 +7,8 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::camera::Projection;
 
-use crate::blocks::{hash2, Atlas, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
-use crate::world::{block_cube_mesh, raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
+use crate::blocks::{hash2, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
+use crate::world::{raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
 
 const HALF_W: f32 = 0.3;
 const BODY_H: f32 = 1.8;
@@ -87,7 +87,7 @@ impl Hotbar {
             self.inventory[r.input as usize]-=r.cost;
             if let Some((id,c))=r.extra {self.inventory[id as usize]-=c;}
             self.add(Block::from_u8(r.output),r.amount);
-            self.notice=format!("Made {} × {}",r.amount,Block::from_u8(r.output).name());
+            self.notice=format!("Made {} x {}",r.amount,Block::from_u8(r.output).name());
         }
         self.label_timer=3.0;
     }
@@ -133,8 +133,6 @@ pub struct Underwater(pub bool);
 #[derive(Resource, Default)]
 pub struct Swing(pub f32);
 
-#[derive(Component)]
-pub struct HeldBlock;
 
 pub fn setup_gizmos(mut store: ResMut<GizmoConfigStore>) {
     let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
@@ -148,24 +146,23 @@ pub fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     init: Res<InitialState>,
     dist: Res<RenderDist>,
-    atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
-    config: Res<crate::launch::LaunchConfig>,
+    protection: Res<crate::save::SaveProtection>,
 ) {
+    if protection.0{hotbar.notice="TEMPORARY SESSION - original save protected".into();hotbar.label_timer=12.0;}
     hotbar.selected = init.slot.min(8);
     hotbar.page = init.page.min(PAGE_COUNT-1);
     hotbar.inventory = init.inventory;
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
-    let hand_mesh = meshes.add(block_cube_mesh(hotbar.block()));
     commands
         .spawn((
             Camera3d::default(),
             Msaa::Off,
-            // All lighting is baked, so skip tone mapping for exact, Minecraft-like colours.
+            // All lighting is baked, so skip tone mapping for consistent original texture colours.
             Tonemapping::None,
             Projection::Perspective(PerspectiveProjection {
-                fov: 72.0_f32.to_radians(),
+                fov: 62.0_f32.to_radians(),
                 near: 0.1,
                 far: 600.0,
                 ..default()
@@ -188,36 +185,7 @@ pub fn spawn_player(
                 pitch: init.pitch,
             },
         ))
-        .with_children(|p| {
-            if config.graphics==0 {return;}
-            p.spawn((
-                Mesh3d(hand_mesh),
-                MeshMaterial3d(atlas.solid.clone()),
-                Transform::from_xyz(0.42, -0.38, -0.75)
-                    .with_rotation(Quat::from_euler(EulerRot::YXZ, -0.55, 0.25, 0.0))
-                    .with_scale(Vec3::splat(0.30)),
-                HeldBlock,
-            ));
-        });
-}
-
-/// Keeps the held block in sync with the hotbar and animates bobbing and swinging.
-/// Keeps the held block stable to reduce repetitive motion and visual flicker.
-pub fn animate_hand(
-    hotbar: Res<Hotbar>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut hand: Query<(&mut Transform, &mut Mesh3d), With<HeldBlock>>,
-    mut shown: Local<usize>,
-) {
-    let Ok((mut tf, mut mesh)) = hand.get_single_mut() else { return; };
-    if *shown != hotbar.page * 9 + hotbar.selected + 1 {
-        *shown = hotbar.page * 9 + hotbar.selected + 1;
-        mesh.0 = meshes.add(block_cube_mesh(hotbar.block()));
-    }
-    let position=Vec3::new(0.42,-0.38,-0.75);
-    let rotation=Quat::from_euler(EulerRot::YXZ,-0.55,0.25,0.0);
-    if tf.translation!=position {tf.translation=position;}
-    if tf.rotation!=rotation {tf.rotation=rotation;}
+        ;
 }
 
 pub fn reset_input(mut input: ResMut<PlayerInput>) {
@@ -383,10 +351,11 @@ pub fn player_physics(
             p.vel=Vec3::ZERO;p.on_ground=false;tf.translation=feet+Vec3::Y*EYE;return;
         }
     }
+    let fins=if hotbar.count(Block::DiveFins)>0 {1.25}else{1.0};
     let speed = if p.flying {
         11.0
     } else if in_water {
-        if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {4.5}else{3.2}
+        (if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {4.5}else{3.2})*fins
     } else if input.sprint && (!hotbar.survival || vitals.hunger>3.0) {
         7.2
     } else {
@@ -401,11 +370,13 @@ pub fn player_physics(
         p.vel.y = (input.jump as i32 - input.descend as i32) as f32 * 8.0;
     } else if in_water {
         // Swim along the view pitch. Explicit ascent/descent overrides pitch and idle sinks gently.
-        let target=if input.jump {3.8} else if input.descend {-3.3}
+        let target=if input.jump {3.8*fins} else if input.descend {-3.3*fins}
             else if input.move_axis.y.abs()>0.12 {p.pitch.sin()*input.move_axis.y*speed}
             else {-0.35};
+        let current=world.vertical_current(feet+Vec3::Y*0.5);
+        let target=(target+current).clamp(-5.5,5.5);
         p.vel.y+=(target-p.vel.y)*(1.0-(-7.0*dt).exp());
-        p.vel.y=p.vel.y.clamp(-4.5,4.5);
+        p.vel.y=p.vel.y.clamp(-5.5,5.5);
     } else {
         p.vel.y = (p.vel.y - 28.0 * dt).max(-45.0);
         if input.jump && p.on_ground {
@@ -480,6 +451,20 @@ fn overlaps_player(feet: Vec3, cell: IVec3) -> bool {
         && feet.y < c.y + 1.0
 }
 
+fn salvage_rewards(seed:u32,pos:IVec3)->[(Block,u16);4] {
+    let n=hash2(pos.x,pos.z,seed^0xabc63);
+    [(Block::Copper,2+(n*3.0) as u16),(Block::Gold,1+(n*2.0) as u16),
+        (Block::Pearl,1),(Block::TideCrystal,1)]
+}
+
+/// Full-inventory preflight is atomic: no partial rewards, no consumed cache.
+fn claim_salvage(hotbar:&mut Hotbar,seed:u32,hit:IVec3)->bool {
+    let reward=salvage_rewards(seed,hit);
+    if reward.iter().any(|&(b,n)|hotbar.count(b)>999-n){return false;}
+    for (b,n) in reward {hotbar.add(b,n);}
+    true
+}
+
 pub fn block_interaction(
     input: Res<PlayerInput>,
     mut hotbar: ResMut<Hotbar>,
@@ -500,6 +485,16 @@ pub fn block_interaction(
     if input.break_ {
         let b = world.get(hit);
         if b.is_breakable() {
+            if b==Block::SalvageCache {
+                if hotbar.survival {
+                    if !claim_salvage(&mut hotbar,world.seed,hit) {
+                        hotbar.notice="Make room for the salvage".into();hotbar.label_timer=4.0;return;
+                    }
+                    hotbar.notice="Salvaged copper, gold, pearls and a tide crystal".into();hotbar.label_timer=5.0;
+                }
+                let replacement=world.replacement_after_break(hit);
+                dirty.0.extend(world.set_block(hit,replacement));return;
+            }
             if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,if b==Block::BerryBush {2} else {1}); }
             let replacement=world.replacement_after_break(hit);
             if hotbar.survival && b==Block::Shell && hash2(hit.x,hit.z,world.seed^2201)>0.48 {
@@ -582,13 +577,13 @@ mod inventory_tests {
         assert!(h.consume(Block::Dirt));assert_eq!(h.count(Block::Dirt),1);
         h.add(Block::Dirt,u16::MAX);assert_eq!(h.count(Block::Dirt),999);
     }
-    #[test] fn seven_pages_and_recipe_are_safe() {
+    #[test] fn all_eight_pages_and_recipe_are_safe() {
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::single(6,1,8,4)],..Default::default()};
         h.select(5);assert_eq!(h.block(),Block::Log);
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::Bricks);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);
@@ -596,3 +591,20 @@ mod inventory_tests {
     }
 }
 
+
+#[cfg(test)]
+mod salvage_tests {
+    use super::*;
+    #[test]
+    fn salvage_is_atomic_when_one_stack_is_full(){
+        let mut h=Hotbar{survival:true,..Default::default()};
+        let pos=IVec3::new(-17,12,39);
+        h.add(Block::Pearl,999);let before=h.inventory;
+        assert!(!claim_salvage(&mut h,42,pos));assert_eq!(h.inventory,before);
+        h.inventory[Block::Pearl as usize]=998;
+        assert!(claim_salvage(&mut h,42,pos));
+        assert_eq!(h.count(Block::Pearl),999);
+        assert_eq!(h.count(Block::TideCrystal),1);
+        assert!(h.count(Block::Copper)>=2&&h.count(Block::Gold)>=1);
+    }
+}
