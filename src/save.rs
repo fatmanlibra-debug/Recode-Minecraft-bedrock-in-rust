@@ -31,6 +31,7 @@ struct SaveData {
     #[serde(default)] generator: u8,
     #[serde(default)] inventory_extra: [u16;18],
     #[serde(default)] inventory_aquatic: [u16;27],
+    #[serde(default)] inventory_hearth: [u16;27],
 }
 
 fn full_health() -> f32 { 20.0 }
@@ -73,7 +74,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
         let mut inventory=[0;BLOCK_COUNT];
         inventory[..21].copy_from_slice(&s.inventory.map(|n|n.min(999)));
         inventory[21..39].copy_from_slice(&s.inventory_extra.map(|n|n.min(999)));
-        inventory[39..].copy_from_slice(&s.inventory_aquatic.map(|n|n.min(999)));
+        inventory[39..66].copy_from_slice(&s.inventory_aquatic.map(|n|n.min(999)));
+        inventory[66..].copy_from_slice(&s.inventory_hearth.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -146,7 +148,8 @@ fn write_save(
         page: hotbar.page,
         inventory: hotbar.inventory[..21].try_into().expect("legacy inventory length"),
         inventory_extra: hotbar.inventory[21..39].try_into().expect("Frontier inventory length"),
-        inventory_aquatic: hotbar.inventory[39..].try_into().expect("Tides inventory length"),
+        inventory_aquatic: hotbar.inventory[39..66].try_into().expect("Tides inventory length"),
+        inventory_hearth: hotbar.inventory[66..].try_into().expect("Hearthlands inventory length"),
         health: vitals.health, hunger:vitals.hunger, generator:world.generator,
     };
     let path = config.world_path();

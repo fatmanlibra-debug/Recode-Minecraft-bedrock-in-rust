@@ -72,9 +72,37 @@ pub const T_ROPE: usize = 63;
 pub const T_ANCHOR: usize = 64;
 pub const T_BARNACLE_STONE: usize = 65;
 pub const T_SEA_SALT: usize = 66;
-pub const TILE_COUNT: usize = 67;
-pub const BLOCK_COUNT: usize = 66;
-pub const PAGE_COUNT: usize = 7;
+pub const T_EMBERSTONE: usize = 67;
+pub const T_CINDERBRICK: usize = 68;
+pub const T_SOOT: usize = 69;
+pub const T_CHARCOAL: usize = 70;
+pub const T_FORGE_LAMP: usize = 71;
+pub const T_ASH: usize = 72;
+pub const T_SLAGGLASS: usize = 73;
+pub const T_KILNCLAY: usize = 74;
+pub const T_EMBER_CRYSTAL: usize = 75;
+pub const T_CEDAR_LOG_SIDE: usize = 76;
+pub const T_CEDAR_LOG_TOP: usize = 77;
+pub const T_CEDAR_PLANKS: usize = 78;
+pub const T_THATCH: usize = 79;
+pub const T_WATTLE: usize = 80;
+pub const T_HEDGE: usize = 81;
+pub const T_BLOSSOM_HEDGE: usize = 82;
+pub const T_FLAGSTONE: usize = 83;
+pub const T_RUSHMAT: usize = 84;
+pub const T_PEAT: usize = 85;
+pub const T_INDIGO_TILE: usize = 86;
+pub const T_SAFFRON_TILE: usize = 87;
+pub const T_VERDANT_TILE: usize = 88;
+pub const T_CRIMSON_TILE: usize = 89;
+pub const T_IVORY_TILE: usize = 90;
+pub const T_MOSAIC: usize = 91;
+pub const T_BRASS: usize = 92;
+pub const T_PEWTER: usize = 93;
+pub const T_BEACON: usize = 94;
+pub const TILE_COUNT: usize = 95;
+pub const BLOCK_COUNT: usize = 93;
+pub const PAGE_COUNT: usize = 10;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -160,6 +188,33 @@ pub enum Block {
     Anchor = 63,
     BarnacleStone = 64,
     SeaSalt = 65,
+    Emberstone = 66,
+    Cinderbrick = 67,
+    Soot = 68,
+    Charcoal = 69,
+    ForgeLamp = 70,
+    Ash = 71,
+    Slagglass = 72,
+    Kilnclay = 73,
+    EmberCrystal = 74,
+    CedarLog = 75,
+    CedarPlanks = 76,
+    Thatch = 77,
+    Wattle = 78,
+    Hedge = 79,
+    BlossomHedge = 80,
+    Flagstone = 81,
+    Rushmat = 82,
+    Peat = 83,
+    IndigoTile = 84,
+    SaffronTile = 85,
+    VerdantTile = 86,
+    CrimsonTile = 87,
+    IvoryTile = 88,
+    Mosaic = 89,
+    Brass = 90,
+    Pewter = 91,
+    Beacon = 92,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,6 +288,33 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::Anchor,
     Block::BarnacleStone,
     Block::SeaSalt,
+    Block::Emberstone,
+    Block::Cinderbrick,
+    Block::Soot,
+    Block::Charcoal,
+    Block::ForgeLamp,
+    Block::Ash,
+    Block::Slagglass,
+    Block::Kilnclay,
+    Block::EmberCrystal,
+    Block::CedarLog,
+    Block::CedarPlanks,
+    Block::Thatch,
+    Block::Wattle,
+    Block::Hedge,
+    Block::BlossomHedge,
+    Block::Flagstone,
+    Block::Rushmat,
+    Block::Peat,
+    Block::IndigoTile,
+    Block::SaffronTile,
+    Block::VerdantTile,
+    Block::CrimsonTile,
+    Block::IvoryTile,
+    Block::Mosaic,
+    Block::Brass,
+    Block::Pewter,
+    Block::Beacon,
 ];
 
 impl Block {
@@ -303,6 +385,33 @@ impl Block {
             63 => Block::Anchor,
             64 => Block::BarnacleStone,
             65 => Block::SeaSalt,
+            66 => Block::Emberstone,
+            67 => Block::Cinderbrick,
+            68 => Block::Soot,
+            69 => Block::Charcoal,
+            70 => Block::ForgeLamp,
+            71 => Block::Ash,
+            72 => Block::Slagglass,
+            73 => Block::Kilnclay,
+            74 => Block::EmberCrystal,
+            75 => Block::CedarLog,
+            76 => Block::CedarPlanks,
+            77 => Block::Thatch,
+            78 => Block::Wattle,
+            79 => Block::Hedge,
+            80 => Block::BlossomHedge,
+            81 => Block::Flagstone,
+            82 => Block::Rushmat,
+            83 => Block::Peat,
+            84 => Block::IndigoTile,
+            85 => Block::SaffronTile,
+            86 => Block::VerdantTile,
+            87 => Block::CrimsonTile,
+            88 => Block::IvoryTile,
+            89 => Block::Mosaic,
+            90 => Block::Brass,
+            91 => Block::Pewter,
+            92 => Block::Beacon,
             _ => Block::Air,
         }
     }
@@ -317,7 +426,7 @@ impl Block {
     pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
     pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt) }
     pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water) }
-    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
+    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::ForgeLamp|Self::EmberCrystal|Self::Beacon) }
 
     pub fn is_breakable(self) -> bool {
         !matches!(self, Block::Air | Block::Water | Block::Bedrock)
@@ -397,6 +506,33 @@ impl Block {
             Block::Anchor => T_ANCHOR,
             Block::BarnacleStone => T_BARNACLE_STONE,
             Block::SeaSalt => T_SEA_SALT,
+            Block::Emberstone => T_EMBERSTONE,
+            Block::Cinderbrick => T_CINDERBRICK,
+            Block::Soot => T_SOOT,
+            Block::Charcoal => T_CHARCOAL,
+            Block::ForgeLamp => T_FORGE_LAMP,
+            Block::Ash => T_ASH,
+            Block::Slagglass => T_SLAGGLASS,
+            Block::Kilnclay => T_KILNCLAY,
+            Block::EmberCrystal => T_EMBER_CRYSTAL,
+            Block::CedarLog => match face { Face::Side => T_CEDAR_LOG_SIDE, _ => T_CEDAR_LOG_TOP },
+            Block::CedarPlanks => T_CEDAR_PLANKS,
+            Block::Thatch => T_THATCH,
+            Block::Wattle => T_WATTLE,
+            Block::Hedge => T_HEDGE,
+            Block::BlossomHedge => T_BLOSSOM_HEDGE,
+            Block::Flagstone => T_FLAGSTONE,
+            Block::Rushmat => T_RUSHMAT,
+            Block::Peat => T_PEAT,
+            Block::IndigoTile => T_INDIGO_TILE,
+            Block::SaffronTile => T_SAFFRON_TILE,
+            Block::VerdantTile => T_VERDANT_TILE,
+            Block::CrimsonTile => T_CRIMSON_TILE,
+            Block::IvoryTile => T_IVORY_TILE,
+            Block::Mosaic => T_MOSAIC,
+            Block::Brass => T_BRASS,
+            Block::Pewter => T_PEWTER,
+            Block::Beacon => T_BEACON,
             Block::Air => T_STONE,
         }
     }
@@ -469,6 +605,33 @@ impl Block {
             Block::Anchor => "Iron Anchor",
             Block::BarnacleStone => "Barnacle Stone",
             Block::SeaSalt => "Sea Salt",
+            Block::Emberstone => "Emberstone",
+            Block::Cinderbrick => "Cinder Brick",
+            Block::Soot => "Soot Block",
+            Block::Charcoal => "Charcoal Block",
+            Block::ForgeLamp => "Forge Lamp",
+            Block::Ash => "Ash Bed",
+            Block::Slagglass => "Slagglass",
+            Block::Kilnclay => "Kiln Clay",
+            Block::EmberCrystal => "Ember Crystal",
+            Block::CedarLog => "Cedar Log",
+            Block::CedarPlanks => "Cedar Planks",
+            Block::Thatch => "Thatch",
+            Block::Wattle => "Wattle Panel",
+            Block::Hedge => "Hedge",
+            Block::BlossomHedge => "Blossom Hedge",
+            Block::Flagstone => "Flagstone",
+            Block::Rushmat => "Rush Mat",
+            Block::Peat => "Peat",
+            Block::IndigoTile => "Indigo Tile",
+            Block::SaffronTile => "Saffron Tile",
+            Block::VerdantTile => "Verdant Tile",
+            Block::CrimsonTile => "Crimson Tile",
+            Block::IvoryTile => "Ivory Tile",
+            Block::Mosaic => "Glazed Mosaic",
+            Block::Brass => "Brass Block",
+            Block::Pewter => "Pewter Block",
+            Block::Beacon => "Hearth Beacon",
         }
     }
 
@@ -634,6 +797,37 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
         T_ANCHOR => c([0.4,0.45,0.48],if x<3||x>12||y<3||y>12 {0.67}else{0.89+n*0.23}),
         T_BARNACLE_STONE => c([0.49,0.58,0.55],if hash2(x/3,y/3,416)>0.63{1.28}else{0.70+n*0.27}),
         T_SEA_SALT => c([0.88,0.89,0.8],0.85+n*0.18),
+        T_EMBERSTONE => c([0.30,0.13,0.10],if hash2(x/2,y/2,501)>0.80 {1.7}else{0.75+n*0.3}),
+        T_CINDERBRICK => c([0.22,0.17,0.16],if y%4==3 || (x+(y/4%2)*4)%8==7 {0.55}else{0.85+n*0.25}),
+        T_SOOT => c([0.10,0.10,0.11],0.7+n*0.6),
+        T_CHARCOAL => c([0.14,0.13,0.13],if (x+y)%5==0 {1.5}else{0.7+n*0.5}),
+        T_FORGE_LAMP => if x<2||y<2||x>13||y>13||x==7||y==7 {c([0.25,0.12,0.08],0.8+n*0.2)} else {c([1.0,0.52,0.18],0.9+n*0.1)},
+        T_ASH => c([0.66,0.65,0.63],0.82+n*0.3),
+        T_SLAGGLASS => c([0.16,0.20,0.24],if (x+y*2)%9==0 {1.9}else{0.75+n*0.3}),
+        T_KILNCLAY => c([0.74,0.48,0.32],if y%6==0 {0.75}else{0.88+n*0.2}),
+        T_EMBER_CRYSTAL => c([0.95,0.45,0.20],if (x+y*2)%7==0 {1.15}else{0.78+n*0.22}),
+        T_CEDAR_LOG_SIDE => c([0.45,0.24,0.18],0.68+hash2(x,0,510)*0.40+n*0.12),
+        T_CEDAR_LOG_TOP => c([0.62,0.38,0.28],if (x-8).abs().max((y-8).abs())%3==0 {0.70}else{0.95+n*0.10}),
+        T_CEDAR_PLANKS => c([0.62,0.36,0.27],if y%4==3 || x==(y/4*7)%16 {0.62}else{0.86+n*0.22}),
+        T_THATCH => c([0.78,0.66,0.34],if (x*3+y)%6<2 {0.70}else{0.90+n*0.20}),
+        T_WATTLE => c([0.54,0.41,0.27],if (x+y)%4==0 || (x+16-y)%4==0 {0.65}else{0.88+n*0.20}),
+        T_HEDGE => c([0.16,0.40,0.18],0.65+n*0.55),
+        T_BLOSSOM_HEDGE => if hash2(x/2,y/2,520)>0.80 {c([0.93,0.62,0.72],0.95+n*0.1)} else {c([0.16,0.40,0.18],0.65+n*0.55)},
+        T_FLAGSTONE => c([0.52,0.52,0.50],if x%8==0 || y%8==0 {0.62}else{0.85+n*0.20}),
+        T_RUSHMAT => c([0.62,0.58,0.30],if y%3==0 {0.68}else{0.90+n*0.15}),
+        T_PEAT => c([0.22,0.15,0.10],0.70+n*0.60),
+        T_INDIGO_TILE | T_SAFFRON_TILE | T_VERDANT_TILE | T_CRIMSON_TILE | T_IVORY_TILE => {
+            let base=match tile {T_INDIGO_TILE=>[0.22,0.27,0.62],T_SAFFRON_TILE=>[0.93,0.70,0.18],T_VERDANT_TILE=>[0.22,0.55,0.34],T_CRIMSON_TILE=>[0.65,0.16,0.20],_=>[0.92,0.89,0.80]};
+            c(base,if x==0||y==0||x==15||y==15 {0.70}else{0.95+n*0.08})
+        }
+        T_MOSAIC => {
+            let cell=hash2(x/4,y/4,530);
+            let base=if cell<0.25 {[0.22,0.27,0.62]} else if cell<0.5 {[0.93,0.70,0.18]} else if cell<0.75 {[0.22,0.55,0.34]} else {[0.65,0.16,0.20]};
+            c(base,if x%4==0||y%4==0 {0.60}else{0.90+n*0.12})
+        }
+        T_BRASS => c([0.78,0.62,0.22],if x<2||x>13||y<2||y>13 {0.70}else{0.92+n*0.12}),
+        T_PEWTER => c([0.62,0.64,0.68],if (x+y)%8==0 {0.78}else{0.88+n*0.14}),
+        T_BEACON => c([0.85,0.95,1.0],if x<3||x>12||y<3||y>12 {0.55}else{1.0+n*0.05}),
         T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
         T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
         _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
