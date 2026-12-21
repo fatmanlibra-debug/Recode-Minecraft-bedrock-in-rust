@@ -102,7 +102,7 @@ public final class LauncherActivity extends Activity {
     private void buildUi(){
         LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(16),dp(16),dp(16),dp(12));
         TextView title=heading(outer,"VOXELWILD",28);title.setLetterSpacing(0.08f);
-        TextView version=label("Tides / 0.8.0",14);version.setTextColor(ACCENT);outer.addView(version);
+        TextView version=label("Tides: Depths / 0.8.1 preview",14);version.setTextColor(ACCENT);outer.addView(version);
         LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);
         playTab=button(tabs,"Play",v->showTab(0));lockerTab=button(tabs,"Locker",v->showTab(1));versionsTab=button(tabs,"Versions",v->showTab(2));
         for(Button b:new Button[]{playTab,lockerTab,versionsTab}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(8),dp(2),dp(8));b.setLayoutParams(lp);}
@@ -116,12 +116,12 @@ public final class LauncherActivity extends Activity {
         play=button(worldCard,"PLAY WORLD",v->launch(false));primary(play);
         expedition=button(worldCard,"START REEF EXPEDITION",v->{
             if(locked()){status.setText("Choose an unused slot for a reef expedition.");return;}
-            generation.setSelection(2);modes.setSelection(1);launch(true);
+            generation.setSelection(3);modes.setSelection(1);launch(true);
         });
         LinearLayout settings=card(playPage);heading(settings,"World settings",18);
         addLabel(settings,"Seed");seed=field(settings,"0–4294967295");seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         addLabel(settings,"Game mode");modes=spinner(settings,new String[]{"Creative — unlimited blocks","Survival — collect, craft and eat"});
-        addLabel(settings,"World generation");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)"});
+        addLabel(settings,"World generation");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)","Depths (0.8.1 salvage and currents)"});
         addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Safe — calm HUD, fixed distance","Low — 2-chunk view","Adaptive — performance scaling"});
         button(settings,"World packs",v->showTab(1));
         LinearLayout backup=card(playPage);heading(backup,"World backup",18);
@@ -129,7 +129,7 @@ public final class LauncherActivity extends Activity {
         heading(lockerPage,"Pack locker",23);lockerPage.addView(label("Install a pack for the selected world. Your supported changes apply at the next launch.",15));
         button(lockerPage,"Import behavior or resource pack",v->openPack());packList=vertical();lockerPage.addView(packList);
         heading(versionsPage,"Game versions",23);LinearLayout currentCard=card(versionsPage);
-        heading(currentCard,"Tides 0.8.0",19);currentCard.addView(label("Current installed edition. The Tides, Frontier and Classic terrain generators remain available for new worlds.",15));
+        heading(currentCard,"Tides: Depths 0.8.1 preview",19);currentCard.addView(label("New Depths worlds have salvage caches and currents. Tides, Frontier and Classic terrain remain available.",15));
         primary(button(currentCard,"Play current edition",v->showTab(0)));
         LinearLayout classic=card(versionsPage);heading(classic,"Classic 0.6.0",19);
         classic.addView(label("A separate legacy engine edition with its own worlds. Install once, then launch it from here. Android asks for confirmation.",15));
@@ -199,7 +199,7 @@ public final class LauncherActivity extends Activity {
         seed.setText(prefs.getString(key("seed"),String.valueOf(20260L + current * 7919L)));
         seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
         modes.setSelection(prefs.getInt(key("mode"),locked()?0:1)==1?1:0);
-        generation.setSelection(Math.max(0,Math.min(2,prefs.getInt(key("generator"),locked()?0:2))));
+        generation.setSelection(Math.max(0,Math.min(3,prefs.getInt(key("generator"),locked()?0:3))));
         generation.setEnabled(!locked());
         // Changing an existing world between creative and survival would invalidate inventory semantics.
         modes.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
@@ -336,7 +336,7 @@ public final class LauncherActivity extends Activity {
                 try{output=atomic.startWrite();output.write(world);atomic.finishWrite(output);}
                 catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
                 String k="world_"+slot+"_";
-                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",Math.max(0,Math.min(2,meta.optInt("generator",0)))).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
+                if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",Math.max(0,Math.min(3,meta.optInt("generator",0)))).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
                 runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);readWorld();status.setText("Backup restored into an unused slot.");});
             }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
         }).start();
@@ -467,11 +467,15 @@ public final class LauncherActivity extends Activity {
             case "voxelwild:dive_mask":return 54;case "voxelwild:fish":return 55;
             case "voxelwild:cured_fish":return 56;case "voxelwild:raft":return 57;
             case "voxelwild:fishing_rod":return 58;case "voxelwild:sea_salt":return 65;
+            case "voxelwild:vent_stone":return 66;case "voxelwild:sinkwell":return 67;
+            case "voxelwild:reef_spear":return 69;case "voxelwild:water_jar":return 70;
+            case "voxelwild:sounding_compass":return 72;case "voxelwild:dive_fins":return 73;
+            case "voxelwild:pressure_brick":return 74;case "voxelwild:polished_shell":return 75;
             default:return 0;
         }
     }
     private static int textureTile(String name){
-        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"},{"kelp"},{"seagrass"},{"amber_coral"},{"rose_coral"},{"indigo_coral"},{"spiral_shell"},{"pearl"},{"reef_stone","prismarine"},{"reef_brick"},{"tide_crystal"},{"sea_lamp","sea_lantern"},{"saltstone"},{"driftwood"},{"woven_reed"},{"air_bell"},{"dive_mask"},{"silverfin"},{"cured_fish"},{"reed_raft"},{"fishing_rod"},{"sponge"},{"wet_sponge"},{"shell_tile"},{"rope"},{"anchor"},{"barnacle_stone"},{"sea_salt"}};
+        String[][] known={{"grass_top"},{"grass_side"},{"dirt"},{"stone"},{"cobblestone"},{"sand"},{"log_oak","oak_log"},{"log_oak_top","oak_log_top"},{"leaves_oak","oak_leaves"},{"planks_oak","oak_planks"},{"brick"},{"bedrock"},{"water_still"},{"snow"},{"coal_ore"},{"iron_ore"},{"gravel"},{"clay"},{"sandstone_normal","sandstone"},{"deepslate"},{"copper_ore"},{"moss_block"},{"log_spruce","spruce_log"},{"leaves_spruce","spruce_leaves"},{"log_birch","birch_log"},{"leaves_birch","birch_leaves"},{"planks_spruce","spruce_planks"},{"planks_birch","birch_planks"},{"stonebrick","stone_bricks"},{"sandstone_smooth"},{"basalt_side"},{"granite"},{"gold_ore"},{"quartz_ore"},{"amethyst_block"},{"ice"},{"snow_packed","packed_ice"},{"hardened_clay","terracotta"},{"glowstone"},{"sweet_berry_bush_stage3"},{"kelp"},{"seagrass"},{"amber_coral"},{"rose_coral"},{"indigo_coral"},{"spiral_shell"},{"pearl"},{"reef_stone","prismarine"},{"reef_brick"},{"tide_crystal"},{"sea_lamp","sea_lantern"},{"saltstone"},{"driftwood"},{"woven_reed"},{"air_bell"},{"dive_mask"},{"silverfin"},{"cured_fish"},{"reed_raft"},{"fishing_rod"},{"sponge"},{"wet_sponge"},{"shell_tile"},{"rope"},{"anchor"},{"barnacle_stone"},{"sea_salt"},{"vent_stone"},{"sinkwell"},{"salvage_cache"},{"reef_spear"},{"water_jar"},{"fish_jar"},{"sounding_compass"},{"dive_fins"},{"pressure_brick"},{"polished_shell"}};
         for(int i=0;i<known.length;i++)for(String k:known[i])if(k.equals(name))return i;
         return -1;
     }
@@ -503,7 +507,7 @@ public final class LauncherActivity extends Activity {
                 JSONArray recipes=recipesOf(p);
                 for(int j=0;j<recipes.length()&&count<128;j++,count++)config.append("recipe=").append(recipes.getString(j)).append('\n');
                 if(p.optInt("palette",0)>0)palette=p.optInt("palette");
-                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<67&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
+                JSONObject textures=texturesOf(p);Iterator<String> names=textures.keys();while(names.hasNext()){String k=names.next();try{int tile=Integer.parseInt(k);String rgb=textures.getString(k);if(tile>=0&&tile<77&&rgb.length()==1536)tiles.put(tile,rgb);}catch(Exception ignored){}}
             }
             config.append("palette=").append(palette).append('\n');
             for(Map.Entry<Integer,String> entry:tiles.entrySet())config.append("texture=").append(entry.getKey()).append(',').append(entry.getValue()).append('\n');

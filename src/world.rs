@@ -97,7 +97,7 @@ fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
     let terrain=25.0+hills*8.0+detail+c.max(0.0)*22.0;
     let h=seabed+(terrain-seabed)*smooth;
     // Generator 2 alone gains shelves, troughs and deeper basins. Existing terrain stays exact.
-    let ocean_detail=if generator==2 && h<(SEA-2) as f64 {
+    let ocean_detail=if generator>=2 && h<(SEA-2) as f64 {
         let basin=noise.get([x as f64*0.006+41.0,z as f64*0.006-19.0]);
         let shelf=noise.get([x as f64*0.018+12.0,z as f64*0.018+67.0]);
         let weight=((SEA as f64-2.0-h)/5.0).clamp(0.0,1.0);
@@ -106,7 +106,7 @@ fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
     (h+ocean_detail).round().clamp(4.0,(HEIGHT-10) as f64) as i32
 }
 fn world_biome(noise:&OpenSimplex,x:i32,z:i32,h:i32,generator:u8)->Biome {
-    if generator==2 && h<SEA {
+    if generator>=2 && h<SEA {
         let temp=noise.get([x as f64*0.0032+300.0,z as f64*0.0032+300.0]);
         let habitat=noise.get([x as f64*0.011+117.0,z as f64*0.011-31.0]);
         if h<=7 {Biome::Abyss}
@@ -228,7 +228,7 @@ pub fn generate_chunk(
                         b = Block::Air;
                     }
                 }
-                if generator==2 && h<SEA && y==h {
+                if generator>=2 && h<SEA && y==h {
                     b=match biome {
                         Biome::Reef=>if hash2(wx,wz,1200)>0.88 {Block::BarnacleStone}else if hash2(wx,wz,1200)>0.34 {Block::ReefStone}else{Block::Sand},
                         Biome::KelpForest=>if hash2(wx,wz,1201)>0.65 {Block::ReefStone}else{Block::Gravel},
@@ -237,13 +237,15 @@ pub fn generate_chunk(
                         _=>Block::Sand,
                     };
                 }
-                if generator==2 && h<SEA && y>2 && y<h-3 && b==Block::Air {b=Block::Water;}
+                if generator>=2 && h<SEA && y>2 && y<h-3 && b==Block::Air {b=Block::Water;}
                 if generator>0 && y==SEA && h<SEA && biome==Biome::Taiga {b=Block::Ice;}
                 blocks[idx(x, y, z)] = b;
             }
-            if generator==2 && h<SEA-1 {
+            if generator>=2 && h<SEA-1 {
                 let habitat=hash2(wx,wz,1210);
                 let plant=match biome {
+                    Biome::Abyss if generator>=3 && habitat>0.955 && habitat<0.985=>Some(Block::Sinkwell),
+                    Biome::KelpForest | Biome::SandShelf if generator>=3 && habitat>0.91 && habitat<0.94=>Some(Block::VentStone),
                     Biome::Reef if habitat>0.92 && habitat<0.948=>Some(Block::WetSponge),
                     Biome::Reef if habitat<0.29 => Some(match (hash2(wx,wz,1211)*3.0) as usize {0=>Block::AmberCoral,1=>Block::RoseCoral,_=>Block::IndigoCoral}),
                     Biome::KelpForest if habitat<0.19 => Some(Block::Kelp),
@@ -298,7 +300,7 @@ pub fn generate_chunk(
             }
         }
     }
-    if generator==2 { marine_structures(seed,&noise,c,&mut blocks); }
+    if generator>=2 { marine_structures(seed,&noise,c,&mut blocks,generator>=3); }
     if let Some(edits) = edits {
         for (p, b) in edits {
             let lx = p.x.rem_euclid(CS);
@@ -311,20 +313,30 @@ pub fn generate_chunk(
     blocks
 }
 
+/// Candidate calculation is shared by the generator and sounding compass. The same
+/// anchor and seabed checks are retained for generator 2.
+fn marine_site(seed:u32,noise:&OpenSimplex,gx:i32,gz:i32)->Option<(i32,i32,i32,bool)> {
+    let ax=gx*48+8+(hash2(gx,gz,seed^12021)*31.0) as i32;
+    let az=gz*48+8+(hash2(gx,gz,seed^12022)*31.0) as i32;
+    let y=world_height(noise,ax,az,2)+1;
+    if y<4 || y>SEA-6 {return None;}
+    if [(-5,-3),(-5,3),(5,-3),(5,3)].iter().any(|&(dx,dz)|{
+        let h=world_height(noise,ax+dx,az+dz,2);h>y+1||h<y-5
+    }) {return None;}
+    Some((ax,az,y,hash2(gx,gz,seed^12023)>0.48))
+}
+fn cache_cell(site:(i32,i32,i32,bool))->IVec3 {
+    let (ax,az,y,wreck)=site;
+    IVec3::new(ax+if wreck {-2}else{1},y+1,az)
+}
 /// Deterministic structures use world coordinates; adjacent chunks agree without shared mutable state.
-fn marine_structures(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block]) {
+fn marine_structures(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block],depths:bool) {
     let ox=c.x*CS;let oz=c.y*CS;
     for gz in (oz-7).div_euclid(48)..=(oz+CS+7).div_euclid(48) {
         for gx in (ox-7).div_euclid(48)..=(ox+CS+7).div_euclid(48) {
-            let ax=gx*48+8+(hash2(gx,gz,seed^12021)*31.0) as i32;
-            let az=gz*48+8+(hash2(gx,gz,seed^12022)*31.0) as i32;
-            let y=world_height(noise,ax,az,2)+1;
-            if y<4 || y>SEA-6 {continue;}
-            // Only build entirely submerged features, on reasonably level seabed.
-            if [(-5,-3),(-5,3),(5,-3),(5,3)].iter().any(|&(dx,dz)|{
-                let h=world_height(noise,ax+dx,az+dz,2);h>y+1||h<y-5
-            }) {continue;}
-            let wreck=hash2(gx,gz,seed^12023)>0.48;
+            let Some(site)=marine_site(seed,noise,gx,gz) else {continue;};
+            let (ax,az,y,wreck)=site;
+            let cache=cache_cell(site);
             for z in 0..CS {for x in 0..CS {
                 let dx=ox+x-ax;let dz=oz+z-az;
                 if dx.abs()>5||dz.abs()>3 {continue;}
@@ -347,6 +359,9 @@ fn marine_structures(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block]) {
                     if dx==0 && dz==0 {blocks[idx(x,y+1,z)]=Block::SeaLamp;}
                     if dx==1 && dz==0 {blocks[idx(x,y+1,z)]=Block::TideCrystal;}
                     if dx==-1 && dz==0 {blocks[idx(x,y+1,z)]=Block::Shell;}
+                }
+                if depths && ox+x==cache.x && oz+z==cache.z {
+                    blocks[idx(x,cache.y,z)]=Block::SalvageCache;
                 }
             }}
         }
@@ -459,12 +474,43 @@ impl VoxelWorld {
         let p=pos.floor().as_ivec3();
         self.get(p).is_water() && pos.y<self.liquid_surface(p)
     }
+    /// The first solid block below an uninterrupted water column sets its current.
+    /// Bounded to eight cells; barriers, empty cells and unloaded terrain stop flow.
+    pub fn vertical_current(&self,pos:Vec3)->f32 {
+        if !self.submerged(pos) {return 0.0;}
+        let cell=pos.floor().as_ivec3();
+        for dy in 1..=8 {
+            match self.get(cell-IVec3::Y*dy) {
+                Block::VentStone=>return 2.4,
+                Block::Sinkwell=>return -2.4,
+                b if b.is_water()=>{},
+                _=>break,
+            }
+        }
+        0.0
+    }
+    /// Query only deterministic nearby sites; never generate chunks or resurrect a looted cache.
+    pub fn nearest_cache(&self,pos:Vec3)->Option<IVec3> {
+        if self.generator<3{return None;}
+        let cell=pos.floor().as_ivec3();
+        let gx=cell.x.div_euclid(48);let gz=cell.z.div_euclid(48);
+        let mut best=None;let mut nearest=240.0f32.powi(2);
+        for dz in -5..=5 {for dx in -5..=5 {
+            let Some(site)=marine_site(self.seed,&self.noise,gx+dx,gz+dz) else {continue;};
+            let p=cache_cell(site);let c=chunk_of(p);
+            if self.edits.get(&c).and_then(|e|e.get(&p)).is_some_and(|b|*b!=Block::SalvageCache){continue;}
+            if self.chunks.contains_key(&c)&&self.get(p)!=Block::SalvageCache{continue;}
+            let d=p.as_vec3().distance_squared(pos);
+            if d<nearest{nearest=d;best=Some(p);}
+        }}
+        best
+    }
     /// Avoid invisible air pockets when harvesting waterlogged plants or submerged blocks.
     pub fn replacement_after_break(&self,p:IVec3)->Block {
         if self.get(p).is_aquatic_plant() || [IVec3::Y,IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z].iter().any(|d|self.get(p+*d).is_water()) {Block::Water}else{Block::Air}
     }
     pub fn find_reef_start(&self)->Option<Vec3> {
-        if self.generator!=2{return None;}
+        if self.generator<2{return None;}
         // Find a shallow reef or kelp habitat close to the already selected coastal spawn.
         let spawn=self.find_spawn();let origin=spawn.floor().as_ivec3();
         let mut fallback=None;
@@ -480,7 +526,7 @@ impl VoxelWorld {
     }
 
     pub fn find_spawn(&self) -> Vec3 {
-        if self.generator==2 {
+        if self.generator>=2 {
             // Prefer a dry coast with an ocean on at least one side. Spiral instead of a one-way walk.
             for radius in (0i32..=1024).step_by(8) {for dz in (-radius..=radius).step_by(8) {for dx in (-radius..=radius).step_by(8) {
                 if dx.abs()!=radius && dz.abs()!=radius {continue;}
@@ -1151,5 +1197,38 @@ mod tides_tests {
         let mut edits=HashMap::new();edits.insert(pos,Block::SeaLamp);
         let data=generate_chunk(20260,c,Some(edits),2);
         assert_eq!(data[idx(pos.x.rem_euclid(CS),pos.y,pos.z.rem_euclid(CS))],Block::SeaLamp);
+    }
+}
+
+#[cfg(test)]
+mod depths_tests {
+    use super::*;
+    #[test]
+    fn currents_respect_water_barriers_and_range() {
+        let mut w=VoxelWorld::new(5,3);
+        w.chunks.insert(IVec2::ZERO,vec![Block::Air;(CS*CS*HEIGHT) as usize]);
+        let bottom=IVec3::new(7,5,7);
+        for dy in 1..=10 {w.set_block(bottom+IVec3::Y*dy,Block::Water);}
+        let near=(bottom+IVec3::Y*4).as_vec3()+Vec3::splat(0.5);
+        w.set_block(bottom,Block::VentStone);
+        assert_eq!(w.vertical_current(near),2.4);
+        assert_eq!(w.vertical_current((bottom+IVec3::Y*9).as_vec3()+Vec3::splat(0.5)),0.0);
+        w.set_block(bottom,Block::Sinkwell);assert_eq!(w.vertical_current(near),-2.4);
+        w.set_block(bottom+IVec3::Y*2,Block::Stone);assert_eq!(w.vertical_current(near),0.0);
+        w.set_block(bottom+IVec3::Y*2,Block::Air);assert_eq!(w.vertical_current(near),0.0);
+    }
+    #[test]
+    fn depth_cache_is_new_and_persistent() {
+        let seed=20260;let noise=OpenSimplex::new(seed);
+        let site=(-20..=20).flat_map(|x|(-20..=20).map(move |z|(x,z)))
+            .find_map(|(x,z)|marine_site(seed,&noise,x,z)).expect("marine site");
+        let p=cache_cell(site);let c=chunk_of(p);
+        let mut w=VoxelWorld::new(seed,3);w.ensure_chunk(c);
+        assert_eq!(w.get(p),Block::SalvageCache);
+        assert_eq!(w.nearest_cache(p.as_vec3()),Some(p));
+        assert_ne!(generate_chunk(seed,c,None,2)[idx(p.x.rem_euclid(CS),p.y,p.z.rem_euclid(CS))],Block::SalvageCache);
+        w.set_block(p,Block::Water);w.chunks.remove(&c);w.ensure_chunk(c);
+        assert_eq!(w.get(p),Block::Water);
+        assert_ne!(w.nearest_cache(p.as_vec3()),Some(p));
     }
 }

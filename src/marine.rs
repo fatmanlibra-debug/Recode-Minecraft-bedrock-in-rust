@@ -25,7 +25,7 @@ pub struct MarineCreature {
     species:Species, phase:f32, heading:Vec3, health:f32, attack_delay:f32,
 }
 #[derive(Resource, Default)]
-pub struct MarineClock { elapsed:f32, serial:u32 }
+pub struct MarineClock { elapsed:f32, serial:u32, tool_cooldown:f32 }
 #[derive(Resource)]
 pub struct MarineArt {
     cube:Handle<Mesh>, bodies:[Handle<StandardMaterial>;4], fin:Handle<StandardMaterial>,
@@ -89,6 +89,23 @@ fn fish_target(world:&VoxelWorld,origin:Vec3,dir:Vec3)->Option<Vec3>{
     None
 }
 
+/// Short-range tools cannot pass through rock or a chunk that is not loaded.
+fn unobstructed(world:&VoxelWorld,start:Vec3,end:Vec3)->bool {
+    let offset=end-start;let steps=(offset.length()*8.0).ceil().max(1.0) as usize;
+    (1..=steps).all(|i|!world.solid_for_physics((start+offset*(i as f32/steps as f32)).floor().as_ivec3()))
+}
+fn compass_hint(world:&VoxelWorld,pos:Vec3)->String {
+    let Some(target)=world.nearest_cache(pos) else{return "No undisturbed cache within 240 blocks".into();};
+    let delta=target.as_vec3()+Vec3::splat(0.5)-pos;
+    let distance=Vec2::new(delta.x,delta.z).length();
+    let angle=delta.x.atan2(-delta.z);
+    let octant=((angle/ (TAU/8.0)).round() as i32).rem_euclid(8) as usize;
+    let direction=["N","NE","E","SE","S","SW","W","NW"][octant];
+    let depth=if delta.y< -2.0 {"below"}else if delta.y>2.0 {"above"}else{"level"};
+    if distance<2.0 {format!("Cache nearby, {} blocks {}",delta.y.abs().round(),depth)}
+    else {format!("Cache {:.0} blocks {}, {} blocks {}",distance,direction,delta.y.abs().round(),depth)}
+}
+
 pub fn tick(
     mut commands:Commands,time:Res<Time>,world:Res<VoxelWorld>,art:Res<MarineArt>,
     mut clock:ResMut<MarineClock>,mut fishing:ResMut<Fishing>,mut vitals:ResMut<Vitals>,
@@ -99,6 +116,10 @@ pub fn tick(
     let Ok((camera,mut player))=player.get_single_mut() else{return;};
     let dt=time.delta_secs().min(0.05);
     let pos=camera.translation;
+    clock.tool_cooldown=(clock.tool_cooldown-dt).max(0.0);
+    let selected=hotbar.block();
+    let using_tool=input.action && clock.tool_cooldown<=0.0 && (!hotbar.survival || hotbar.count(selected)>0);
+    let mut released=0usize;
     // The selected item determines the contextual action. The raft stays owned when deployed.
     if input.action {
         match hotbar.block() {
@@ -119,7 +140,27 @@ pub fn tick(
                 }else{hotbar.notice="Aim at nearby open water".into();}
                 hotbar.label_timer=5.0;
             }
-            _=>{if player.rafting{player.rafting=false;}else{hotbar.notice="Select a raft or fishing rod".into();hotbar.label_timer=2.0;}}
+            Block::SoundingCompass if using_tool=>{
+                hotbar.notice=compass_hint(&world,pos);hotbar.label_timer=6.0;clock.tool_cooldown=0.4;
+            }
+            Block::FishJar if using_tool && world.generator>=2=>{
+                let space=(!hotbar.survival || hotbar.count(Block::WaterJar)<999) && mobs.iter().count()<MAX_MARINE;
+                let target=[1.2f32,1.8,2.4].into_iter().map(|d|pos+*camera.forward()*d)
+                    .find(|p|swim_clear(&world,*p)&&unobstructed(&world,pos,*p));
+                if let Some(p)=target.filter(|_|space) {
+                    if hotbar.consume(Block::FishJar) {
+                        if hotbar.survival {hotbar.add(Block::WaterJar,1);}
+                        spawn_creature(&mut commands,&art,Species::Silverfin,p,0.3);
+                        released=1;hotbar.notice="Released Silverfin".into();
+                    }
+                }else{hotbar.notice="Aim at clear water; leave room for fish and jar".into();}
+                hotbar.label_timer=4.0;clock.tool_cooldown=0.5;
+            }
+            Block::WaterJar | Block::ReefSpear if using_tool=>{}
+            Block::WaterJar | Block::FishJar | Block::ReefSpear | Block::SoundingCompass=>{
+                if clock.tool_cooldown<=0.0 {hotbar.notice="Collect this tool first".into();hotbar.label_timer=3.0;}
+            }
+            _=>{if player.rafting{player.rafting=false;}else{hotbar.notice="Select an owned expedition tool".into();hotbar.label_timer=2.0;}}
         }
     }
     if let Some(target)=fishing.cast {
@@ -137,25 +178,47 @@ pub fn tick(
             }
         }
     }
-    if world.generator!=2 {return;}
+    if world.generator<2 {return;}
     let submerged=world.submerged(pos);
     let mut attack=None;
-    if input.break_ {
-        let block_distance=selection.hit.map(|(hit,_)|pos.distance(hit.as_vec3()+Vec3::splat(0.5))).unwrap_or(6.0);
-        let mut best=3.8f32;
-        for (e,tf,_) in mobs.iter(){
+    let spear=using_tool && selected==Block::ReefSpear;
+    let capture=using_tool && selected==Block::WaterJar;
+    let reach=if spear{9.0}else if capture{3.5}else{3.8};
+    if input.break_ || spear || capture {
+        let mut best=reach;
+        for (e,tf,mob) in mobs.iter(){
+            if capture && (mob.species!=Species::Silverfin || !hotbar.survival) {continue;}
             let off=tf.translation-pos;let d=off.length();
-            if d>0.05&&d<best&&d<block_distance+0.2&&camera.forward().dot(off/d)>0.93 {
-                best=d;attack=Some(e);
+            if d>0.05&&d<best&&camera.forward().dot(off/d)>0.93
+                && water_at(&world,tf.translation)&&unobstructed(&world,pos,tf.translation) {
+                // A normal punch still respects the currently selected nearby block.
+                let blocked=!spear&&!capture&&selection.hit.is_some_and(|(hit,_)|pos.distance(hit.as_vec3()+Vec3::splat(0.5))+0.2<d);
+                if !blocked {best=d;attack=Some(e);}
             }
         }
     }
-    let mut count=0usize;let mut predators=0usize;
+    if spear || capture {
+        clock.tool_cooldown=if spear{0.85}else{0.35};
+        if attack.is_none() {hotbar.notice=(if spear{"Aim the tethered spear at a visible creature"}else{"Aim at a nearby Silverfin"}).into();hotbar.label_timer=3.0;}
+    }
+    // A bounded snapshot provides real schooling without mutable query aliasing.
+    let school:Vec<_>=mobs.iter().filter(|(_,t,m)|matches!(m.species,Species::Silverfin|Species::Sunscale)&&pos.distance_squared(t.translation)<35.0*35.0)
+        .map(|(e,t,m)|(e,t.translation,m.species,m.heading)).collect();
+    let mut count=released;let mut predators=0usize;
     for (entity,mut tf,mut mob) in &mut mobs {
         let to_player=pos-tf.translation;let distance=to_player.length();
         if distance>35.0 || !water_at(&world,tf.translation) {commands.entity(entity).despawn_recursive();continue;}
         if attack==Some(entity){
-            input.break_=false;mob.health-=4.0;
+            input.break_=false;
+            if capture {
+                if !hotbar.survival || hotbar.count(Block::FishJar)<999 {
+                    if hotbar.consume(Block::WaterJar) {
+                        if hotbar.survival {hotbar.add(Block::FishJar,1);}
+                        hotbar.notice="Captured a living Silverfin".into();hotbar.label_timer=4.0;
+                        commands.entity(entity).despawn_recursive();continue;
+                    }
+                }else{hotbar.notice="Fish jar stack full".into();hotbar.label_timer=3.0;}
+            }else {mob.health-=if spear{8.0}else{4.0};}
             if mob.health<=0.0{
                 if hotbar.survival {hotbar.add(Block::Fish,if mob.species==Species::RibbonRay{2}else{1});}
                 hotbar.notice=format!("Caught {}",mob.species.name());hotbar.label_timer=3.0;
@@ -167,10 +230,21 @@ pub fn tick(
         mob.phase=(mob.phase+dt*0.35).rem_euclid(TAU);
         let aggressive=mob.species==Species::ReefStalker && hotbar.survival && submerged && distance<9.0;
         let evade=mob.species!=Species::ReefStalker && submerged && distance<2.8;
-        let idle=Vec3::new(mob.phase.cos(),(mob.phase*2.0).sin()*0.22,mob.phase.sin());
+        let mut idle=Vec3::new(mob.phase.cos(),(mob.phase*2.0).sin()*0.22,mob.phase.sin());
+        // Fish align with neighbours, approach the school and repel at very close range.
+        if matches!(mob.species,Species::Silverfin|Species::Sunscale) {
+            let mut center=Vec3::ZERO;let mut align=Vec3::ZERO;let mut separate=Vec3::ZERO;let mut n=0.0f32;
+            for &(other,p,kind,heading) in &school{
+                if other==entity||kind!=mob.species{continue;}
+                let diff=p-tf.translation;let d=diff.length_squared();
+                if d<16.0{center+=diff;align+=heading;n+=1.0;}
+                if d<0.64&&d>0.0001{separate-=diff/d.max(0.04);}
+            }
+            if n>0.0{idle=idle*0.5+(center/n)*0.28+(align/n)*0.9+separate*0.5;}
+        }
         let target=if aggressive {to_player.normalize_or_zero()}else if evade {-to_player.normalize_or_zero()}else{idle.normalize_or_zero()};
         let heading=mob.heading.lerp(target,(dt*1.6).min(1.0)).normalize_or_zero();
-        let step=heading*mob.species.speed()*dt*(if evade{1.6}else{1.0});
+        let step=(heading*mob.species.speed()*(if evade{1.6}else{1.0})+Vec3::Y*world.vertical_current(tf.translation)*0.4)*dt;
         if swim_clear(&world,tf.translation+step) {
             tf.translation+=step;mob.heading=heading;
         }else{
@@ -179,7 +253,7 @@ pub fn tick(
         if mob.heading.length_squared()>0.1 {
             tf.rotation=Quat::from_rotation_y((-mob.heading.x).atan2(-mob.heading.z));
         }
-        if aggressive&&distance<1.3&&mob.attack_delay<=0.0 {
+        if aggressive&&distance<1.3&&mob.attack_delay<=0.0&&unobstructed(&world,tf.translation,pos) {
             vitals.health=(vitals.health-2.0).max(0.0);mob.attack_delay=1.8;
         }
     }
@@ -231,6 +305,15 @@ mod tests{
             blocks[((y*CS+z)*CS+x) as usize]=Block::Water;
         }}}
         w.chunks.insert(IVec2::ZERO,blocks);w
+    }
+    #[test]
+    fn marine_tools_respect_obstructions() {
+        let mut w=fixture();
+        let a=Vec3::new(3.5,12.5,8.5);let b=Vec3::new(9.5,12.5,8.5);
+        assert!(unobstructed(&w,a,b));
+        w.set_block(IVec3::new(6,12,8),Block::Stone);
+        assert!(!unobstructed(&w,a,b));
+        assert!(!unobstructed(&w,a,Vec3::new(-2.0,12.5,8.5)));
     }
     #[test]
     fn marine_collision_and_fishing_cast(){

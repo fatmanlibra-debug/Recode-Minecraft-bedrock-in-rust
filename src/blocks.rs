@@ -72,9 +72,19 @@ pub const T_ROPE: usize = 63;
 pub const T_ANCHOR: usize = 64;
 pub const T_BARNACLE_STONE: usize = 65;
 pub const T_SEA_SALT: usize = 66;
-pub const TILE_COUNT: usize = 67;
-pub const BLOCK_COUNT: usize = 66;
-pub const PAGE_COUNT: usize = 7;
+pub const T_VENT_STONE: usize = 67;
+pub const T_SINKWELL: usize = 68;
+pub const T_SALVAGE_CACHE: usize = 69;
+pub const T_REEF_SPEAR: usize = 70;
+pub const T_WATER_JAR: usize = 71;
+pub const T_FISH_JAR: usize = 72;
+pub const T_SOUNDING_COMPASS: usize = 73;
+pub const T_DIVE_FINS: usize = 74;
+pub const T_PRESSURE_BRICK: usize = 75;
+pub const T_POLISHED_SHELL: usize = 76;
+pub const TILE_COUNT: usize = 77;
+pub const BLOCK_COUNT: usize = 76;
+pub const PAGE_COUNT: usize = 8;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -160,6 +170,16 @@ pub enum Block {
     Anchor = 63,
     BarnacleStone = 64,
     SeaSalt = 65,
+    VentStone = 66,
+    Sinkwell = 67,
+    SalvageCache = 68,
+    ReefSpear = 69,
+    WaterJar = 70,
+    FishJar = 71,
+    SoundingCompass = 72,
+    DiveFins = 73,
+    PressureBrick = 74,
+    PolishedShell = 75,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,6 +253,15 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::Anchor,
     Block::BarnacleStone,
     Block::SeaSalt,
+    Block::VentStone,
+    Block::Sinkwell,
+    Block::ReefSpear,
+    Block::WaterJar,
+    Block::FishJar,
+    Block::SoundingCompass,
+    Block::DiveFins,
+    Block::PressureBrick,
+    Block::PolishedShell,
 ];
 
 impl Block {
@@ -303,6 +332,16 @@ impl Block {
             63 => Block::Anchor,
             64 => Block::BarnacleStone,
             65 => Block::SeaSalt,
+            66 => Block::VentStone,
+            67 => Block::Sinkwell,
+            68 => Block::SalvageCache,
+            69 => Block::ReefSpear,
+            70 => Block::WaterJar,
+            71 => Block::FishJar,
+            72 => Block::SoundingCompass,
+            73 => Block::DiveFins,
+            74 => Block::PressureBrick,
+            75 => Block::PolishedShell,
             _ => Block::Air,
         }
     }
@@ -315,8 +354,8 @@ impl Block {
     /// Waterlogged flora occupies water without obstructing swimming.
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
     pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
-    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt) }
-    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water) }
+    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins) }
+    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache) }
     pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
 
     pub fn is_breakable(self) -> bool {
@@ -397,6 +436,16 @@ impl Block {
             Block::Anchor => T_ANCHOR,
             Block::BarnacleStone => T_BARNACLE_STONE,
             Block::SeaSalt => T_SEA_SALT,
+            Block::VentStone => T_VENT_STONE,
+            Block::Sinkwell => T_SINKWELL,
+            Block::SalvageCache => T_SALVAGE_CACHE,
+            Block::ReefSpear => T_REEF_SPEAR,
+            Block::WaterJar => T_WATER_JAR,
+            Block::FishJar => T_FISH_JAR,
+            Block::SoundingCompass => T_SOUNDING_COMPASS,
+            Block::DiveFins => T_DIVE_FINS,
+            Block::PressureBrick => T_PRESSURE_BRICK,
+            Block::PolishedShell => T_POLISHED_SHELL,
             Block::Air => T_STONE,
         }
     }
@@ -469,6 +518,16 @@ impl Block {
             Block::Anchor => "Iron Anchor",
             Block::BarnacleStone => "Barnacle Stone",
             Block::SeaSalt => "Sea Salt",
+            Block::VentStone => "Upwelling Vent",
+            Block::Sinkwell => "Sinkwell",
+            Block::SalvageCache => "Sealed Salvage Cache",
+            Block::ReefSpear => "Tethered Reef Spear",
+            Block::WaterJar => "Water Jar",
+            Block::FishJar => "Silverfin Jar",
+            Block::SoundingCompass => "Sounding Compass",
+            Block::DiveFins => "Dive Fins",
+            Block::PressureBrick => "Pressure Brick",
+            Block::PolishedShell => "Polished Shell",
         }
     }
 
@@ -634,6 +693,15 @@ fn pixel(tile: usize, x: i32, y: i32) -> [u8; 4] {
         T_ANCHOR => c([0.4,0.45,0.48],if x<3||x>12||y<3||y>12 {0.67}else{0.89+n*0.23}),
         T_BARNACLE_STONE => c([0.49,0.58,0.55],if hash2(x/3,y/3,416)>0.63{1.28}else{0.70+n*0.27}),
         T_SEA_SALT => c([0.88,0.89,0.8],0.85+n*0.18),
+        T_VENT_STONE => if x>3 && x<12 && y>3 && y<12 {c([0.22,0.58,0.53],0.85+n*0.2)} else {c([0.29,0.35,0.36],0.78+n*0.2)},
+        T_SINKWELL => if (x-7).abs()+(y-7).abs()<6 {c([0.16,0.24,0.34],0.8+n*0.2)} else {c([0.41,0.40,0.43],0.79+n*0.2)},
+        T_SALVAGE_CACHE => if y==3||y==12||x==2||x==13 {c([0.29,0.42,0.42],0.85+n*0.2)} else if (x-7).abs()<2&&(y-8).abs()<2 {c([0.75,0.58,0.30],0.92+n*0.1)} else {c([0.43,0.33,0.23],0.84+n*0.2)},
+        T_REEF_SPEAR => if (x+y-15).abs()<=1 {c([0.67,0.78,0.78],0.90+n*0.2)} else {c([0.22,0.32,0.32],0.9+n*0.1)},
+        T_WATER_JAR | T_FISH_JAR => if x<3||x>12||y<2||y>13 {c([0.27,0.43,0.48],0.88+n*0.16)} else if tile==T_FISH_JAR && (x-7).abs()+(y-8).abs()<4 {c([0.78,0.83,0.67],0.9+n*0.15)} else {c([0.36,0.57,0.65],0.85+n*0.2)},
+        T_SOUNDING_COMPASS => if (x-7).abs()+(y-7).abs()<6 {c([0.72,0.63,0.42],0.87+n*0.16)} else {c([0.21,0.33,0.37],0.85+n*0.2)},
+        T_DIVE_FINS => if x%7<5&&y>3&&y<14 {c([0.22,0.49,0.51],0.87+n*0.2)} else {c([0.16,0.26,0.30],0.85+n*0.2)},
+        T_PRESSURE_BRICK => c([0.22,0.37,0.4],if y%5==0||(x+y/5*3)%8==0{0.68}else{0.86+n*0.23}),
+        T_POLISHED_SHELL => c([0.79,0.79,0.72],if (x+y*2)%12<2 {0.84}else{0.91+n*0.13}),
         T_BEDROCK => c([0.25, 0.25, 0.27], 0.5 + n),
         T_WATER => c([0.20, 0.42, 0.85], 0.92 + n * 0.1),
         _ => c([0.95, 0.97, 1.0], 0.95 + n * 0.1),
