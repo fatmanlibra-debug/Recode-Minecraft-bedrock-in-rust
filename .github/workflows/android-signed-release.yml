@@ -134,10 +134,10 @@ jobs:
           set -euo pipefail
           TOOL=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           AAPT=$(dirname "$TOOL")/aapt
-          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print $2}'; }
+          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
           "$TOOL" verify apk/voxelwild-signed.apk
           actual=$(cert apk/voxelwild-signed.apk)
-          test -n "$actual"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
           test "$actual" = "$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           "$AAPT" dump badging apk/voxelwild-signed.apk > "$RUNNER_TEMP/candidate.txt"
           grep "^package: name='$VOXELWILD_ANDROID_PACKAGE' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/candidate.txt"

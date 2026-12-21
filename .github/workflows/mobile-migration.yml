@@ -111,8 +111,8 @@ jobs:
             "$TOOL" verify --print-certs "$apk"
             test "$(stat -c%s "$apk")" -lt 2000000000
           done
-          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print $2}'; }
-          test -n "$(cert apk/qa-baseline.apk)"
+          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
+          [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]
           test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-migration-0.8.2.apk)"
           "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.mobile.qa' versionCode='8'"
           "$AAPT" dump badging apk/voxelwild-migration-0.8.2.apk | grep "^package: name='com.voxelwild.mobile.qa' versionCode='9'"
