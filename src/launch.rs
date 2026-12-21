@@ -17,13 +17,13 @@ pub struct LaunchConfig {
     pub recipes:Vec<Recipe>,pub textures:HashMap<usize,Vec<u8>>,
 }
 impl Default for LaunchConfig {
-    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:3,palette:0,expedition:false,recipes:Vec::new(),textures:HashMap::new()}}
+    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:4,palette:0,expedition:false,recipes:Vec::new(),textures:HashMap::new()}}
 }
 pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
     {
         // Build and packaging select the same whitelisted package; the default is QA only.
-        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.meadow011");
+        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.archipelago012");
         PathBuf::from("/data/data").join(package).join("files")
     }
     #[cfg(not(target_os="android"))]
@@ -37,16 +37,16 @@ fn decode_rgb(hex:&str)->Option<Vec<u8>> {
 impl LaunchConfig {
     pub fn parse(text:&str)->Self {
         let mut c=Self::default();
-        for line in text.lines().take(220) {
+        for line in text.lines().take(260) {
             let Some((key,value))=line.split_once('=') else {continue;};
             match key {
                 "slot"=>if let Ok(v)=value.parse::<u8>() {if v<6 {c.slot=v;}},
                 "seed"=>if let Ok(v)=value.parse(){c.seed=v;},
                 "survival"=>c.survival=value=="1",
                 "graphics"=>if let Ok(v)=value.parse::<u8>(){if v<3 {c.graphics=v;}},
-                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=3 {c.generator=v;}},
+                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=4 {c.generator=v;}},
                 "expedition"=>c.expedition=value=="1",
-                "palette"=>if let Ok(v)=value.parse::<u8>(){if v<=2 {c.palette=v;}},
+                "palette"=>if let Ok(v)=value.parse::<u8>(){if v<=4 {c.palette=v;}},
                 "recipe"=>{
                     let Ok(v)=value.split(',').map(str::parse::<u16>).collect::<Result<Vec<_>,_>>() else {continue;};
                     if (v.len()==4 || v.len()==6) && valid_block(v[0]) && valid_block(v[2]) && v[0]!=v[2]
@@ -69,7 +69,7 @@ impl LaunchConfig {
     }
     pub fn read()->Self {
         let path=data_dir().join("launch.txt");
-        if fs::metadata(&path).map(|m|m.len()<=131072).unwrap_or(false) {if let Ok(text)=fs::read_to_string(path){return Self::parse(&text);}}
+        if fs::metadata(&path).map(|m|m.len()<=262144).unwrap_or(false) {if let Ok(text)=fs::read_to_string(path){return Self::parse(&text);}}
         Self::default()
     }
     pub fn world_path(&self)->PathBuf {data_dir().join(if self.slot==0 {"world.ron".into()} else {format!("world_{}.ron",self.slot)})}

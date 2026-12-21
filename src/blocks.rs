@@ -82,9 +82,27 @@ pub const T_SOUNDING_COMPASS: usize = 73;
 pub const T_DIVE_FINS: usize = 74;
 pub const T_PRESSURE_BRICK: usize = 75;
 pub const T_POLISHED_SHELL: usize = 76;
-pub const TILE_COUNT: usize = 77;
-pub const BLOCK_COUNT: usize = 76;
-pub const PAGE_COUNT: usize = 8;
+pub const T_BOUGH: usize = 77;
+pub const T_STONE_PICK: usize = 78;
+pub const T_IRON_PICK: usize = 79;
+pub const T_HATCHET: usize = 80;
+pub const T_CUTLASS: usize = 81;
+pub const T_IRON_INGOT: usize = 82;
+pub const T_COPPER_INGOT: usize = 83;
+pub const T_WORKBENCH: usize = 84;
+pub const T_KILN: usize = 85;
+pub const T_SEA_GLASS: usize = 86;
+pub const T_COPPER_PLATE: usize = 87;
+pub const T_GOLD_TILE: usize = 88;
+pub const T_SHELL_MOSAIC: usize = 89;
+pub const T_REED_PANEL: usize = 90;
+pub const T_MOSS_BRICK: usize = 91;
+pub const T_KELP_CAKE: usize = 92;
+pub const T_CORAL_MOSAIC: usize = 93;
+pub const T_SLATE_TILE: usize = 94;
+pub const TILE_COUNT: usize = 95;
+pub const BLOCK_COUNT: usize = 94;
+pub const PAGE_COUNT: usize = 10;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -180,6 +198,25 @@ pub enum Block {
     DiveFins = 73,
     PressureBrick = 74,
     PolishedShell = 75,
+    Bough = 76,
+    StonePick = 77,
+    IronPick = 78,
+    Hatchet = 79,
+    Cutlass = 80,
+    IronIngot = 81,
+    CopperIngot = 82,
+    Workbench = 83,
+    Kiln = 84,
+    SeaGlass = 85,
+    CopperPlate = 86,
+    GoldTile = 87,
+    ShellMosaic = 88,
+    ReedPanel = 89,
+    MossBrick = 90,
+    KelpCake = 91,
+    CoralMosaic = 92,
+    SlateTile = 93,
+
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,6 +299,24 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::DiveFins,
     Block::PressureBrick,
     Block::PolishedShell,
+    Block::Bough,
+    Block::StonePick,
+    Block::IronPick,
+    Block::Hatchet,
+    Block::Cutlass,
+    Block::IronIngot,
+    Block::CopperIngot,
+    Block::Workbench,
+    Block::Kiln,
+    Block::SeaGlass,
+    Block::CopperPlate,
+    Block::GoldTile,
+    Block::ShellMosaic,
+    Block::ReedPanel,
+    Block::MossBrick,
+    Block::KelpCake,
+    Block::CoralMosaic,
+    Block::SlateTile,
 ];
 
 impl Block {
@@ -342,6 +397,25 @@ impl Block {
             73 => Block::DiveFins,
             74 => Block::PressureBrick,
             75 => Block::PolishedShell,
+            76 => Block::Bough,
+            77 => Block::StonePick,
+            78 => Block::IronPick,
+            79 => Block::Hatchet,
+            80 => Block::Cutlass,
+            81 => Block::IronIngot,
+            82 => Block::CopperIngot,
+            83 => Block::Workbench,
+            84 => Block::Kiln,
+            85 => Block::SeaGlass,
+            86 => Block::CopperPlate,
+            87 => Block::GoldTile,
+            88 => Block::ShellMosaic,
+            89 => Block::ReedPanel,
+            90 => Block::MossBrick,
+            91 => Block::KelpCake,
+            92 => Block::CoralMosaic,
+            93 => Block::SlateTile,
+
             _ => Block::Air,
         }
     }
@@ -354,7 +428,7 @@ impl Block {
     /// Waterlogged flora occupies water without obstructing swimming.
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
     pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
-    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins) }
+    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake) }
     pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache) }
     pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
 
@@ -446,6 +520,25 @@ impl Block {
             Block::DiveFins => T_DIVE_FINS,
             Block::PressureBrick => T_PRESSURE_BRICK,
             Block::PolishedShell => T_POLISHED_SHELL,
+            Block::Bough => T_BOUGH,
+            Block::StonePick => T_STONE_PICK,
+            Block::IronPick => T_IRON_PICK,
+            Block::Hatchet => T_HATCHET,
+            Block::Cutlass => T_CUTLASS,
+            Block::IronIngot => T_IRON_INGOT,
+            Block::CopperIngot => T_COPPER_INGOT,
+            Block::Workbench => T_WORKBENCH,
+            Block::Kiln => T_KILN,
+            Block::SeaGlass => T_SEA_GLASS,
+            Block::CopperPlate => T_COPPER_PLATE,
+            Block::GoldTile => T_GOLD_TILE,
+            Block::ShellMosaic => T_SHELL_MOSAIC,
+            Block::ReedPanel => T_REED_PANEL,
+            Block::MossBrick => T_MOSS_BRICK,
+            Block::KelpCake => T_KELP_CAKE,
+            Block::CoralMosaic => T_CORAL_MOSAIC,
+            Block::SlateTile => T_SLATE_TILE,
+
             Block::Air => T_STONE,
         }
     }
@@ -528,6 +621,25 @@ impl Block {
             Block::DiveFins => "Dive Fins",
             Block::PressureBrick => "Pressure Brick",
             Block::PolishedShell => "Polished Shell",
+            Block::Bough => "Wooden Handle",
+            Block::StonePick => "Stone Pick",
+            Block::IronPick => "Iron Pick",
+            Block::Hatchet => "Copper Hatchet",
+            Block::Cutlass => "Iron Cutlass",
+            Block::IronIngot => "Iron Ingot",
+            Block::CopperIngot => "Copper Ingot",
+            Block::Workbench => "Crafting Bench",
+            Block::Kiln => "Field Kiln",
+            Block::SeaGlass => "Sea Glass",
+            Block::CopperPlate => "Copper Plate",
+            Block::GoldTile => "Gold Tile",
+            Block::ShellMosaic => "Shell Mosaic",
+            Block::ReedPanel => "Reed Panel",
+            Block::MossBrick => "Moss Brick",
+            Block::KelpCake => "Kelp Cake",
+            Block::CoralMosaic => "Coral Mosaic",
+            Block::SlateTile => "Slate Tile",
+
         }
     }
 
@@ -576,6 +688,11 @@ fn texture_pixel(config: &crate::launch::LaunchConfig, tile:usize, x:i32, y:i32)
         p[0]=((p[0] as u16*2+123)/3) as u8;
         p[1]=((p[1] as u16*2+175)/3) as u8;
         p[2]=((p[2] as u16*2+192)/3) as u8;
+    }
+    if config.palette==3 && matches!(tile,T_REEF_STONE|T_REEF_BRICK|T_KELP|T_SEAGRASS|T_SAND|T_SHELL_TILE) {
+        p[0]=((p[0] as u16*3+142)/4) as u8;p[1]=((p[1] as u16*3+190)/4) as u8;p[2]=((p[2] as u16*3+171)/4) as u8;
+    }else if config.palette==4 && matches!(tile,T_GRASS_TOP|T_GRASS_SIDE|T_LEAVES|T_BIRCH_LEAVES|T_MOSS|T_STONE) {
+        p[0]=((p[0] as u16*3+115)/4) as u8;p[1]=((p[1] as u16*3+151)/4) as u8;p[2]=((p[2] as u16*3+157)/4) as u8;
     }
     p
 }

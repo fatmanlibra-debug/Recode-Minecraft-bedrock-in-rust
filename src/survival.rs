@@ -39,6 +39,19 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::double(14,2,62,1,69,1), Recipe::double(16,2,45,1,70,1),
         Recipe::double(63,1,48,1,72,1), Recipe::double(52,2,65,2,73,1),
         Recipe::double(47,3,19,1,74,4), Recipe::single(44,2,75,1),
+        // Island progression: basic handles and stone tools from hand gathering;
+        // the bench and kiln are physical crafting stations.
+        Recipe::single(8,2,76,4),Recipe::single(25,2,76,4),Recipe::single(26,2,76,4),
+        Recipe::single(8,4,83,1),Recipe::single(4,8,84,1),
+        Recipe::double(4,3,76,2,77,1),Recipe::double(81,3,76,2,78,1),
+        Recipe::double(82,3,76,2,79,1),Recipe::double(81,2,76,1,80,1),
+        Recipe::double(14,1,13,1,81,1),Recipe::double(19,1,13,1,82,1),
+        Recipe::double(5,4,13,1,85,4),Recipe::single(82,4,86,1),
+        Recipe::double(31,4,13,1,87,2),Recipe::double(61,2,44,2,88,4),
+        Recipe::single(52,3,89,4),Recipe::double(27,4,20,1,90,4),
+        Recipe::double(39,3,65,1,91,2),Recipe::double(41,2,42,2,92,4),
+        Recipe::single(18,4,93,4),
+
     ]);
     list
 }
@@ -47,7 +60,7 @@ pub fn setup(mut commands: Commands, init: Res<InitialState>, mut vitals: ResMut
     mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     vitals.health=init.health;vitals.hunger=init.hunger;
     commands.insert_resource(CrawlerArt {
-        mesh:meshes.add(Cuboid::new(0.8,1.35,0.8)),
+        mesh:meshes.add(Cuboid::new(1.0,1.0,1.0)),
         mat:materials.add(StandardMaterial{base_color:Color::srgb(0.30,0.21,0.37),unlit:true,..default()})
     });
 }
@@ -82,7 +95,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     let moving=input.move_axis.length()>0.15;
     vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
     if input.eat && vitals.hunger<20.0 {
-        for (food,restore) in [(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
+        for (food,restore) in [(Block::KelpCake,8.0),(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
             if hotbar.consume(food) {
                 vitals.hunger=(vitals.hunger+restore).min(20.0);
                 hotbar.notice=format!("Ate {} (+{} food)",food.name(),restore);hotbar.label_timer=3.0;break;
@@ -106,10 +119,10 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     for (entity,mut tf,mut mob) in &mut enemies {
         let offset=camera.translation-tf.translation;
         let distance=offset.length();
-        if !night || distance>40.0 {commands.entity(entity).despawn();continue;}
+        if !night || distance>40.0 {commands.entity(entity).despawn_recursive();continue;}
         if attack.map(|(target,_)|target==entity).unwrap_or(false) {
-            input.break_=false; mob.health-=4.0;
-            if mob.health<=0.0 { hotbar.add(Block::Moss,2); commands.entity(entity).despawn();continue; }
+            input.break_=false; mob.health-=if hotbar.block()==Block::Cutlass && hotbar.count(Block::Cutlass)>0 {9.0}else{4.0};
+            if mob.health<=0.0 { hotbar.add(Block::Moss,2); commands.entity(entity).despawn_recursive();continue; }
         }
         alive+=1;
         mob.cooldown=(mob.cooldown-dt).max(0.0);
@@ -125,7 +138,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     }
     if vitals.health<=0.0 {
         camera.translation=spawn.0+Vec3::Y*1.62;p.vel=Vec3::ZERO;p.flying=false;p.rafting=false;
-        vitals.health=20.0;vitals.hunger=20.0;vitals.oxygen=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn();}return;
+        vitals.health=20.0;vitals.hunger=20.0;vitals.oxygen=20.0; for (e,_,_) in &mut enemies {commands.entity(e).despawn_recursive();}return;
     }
     vitals.spawn_timer+=dt;
     if night && alive<6 && vitals.spawn_timer>=5.0{
@@ -134,9 +147,17 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         let x=(camera.translation.x+a.cos()*12.0).floor() as i32;
         let z=(camera.translation.z+a.sin()*12.0).floor() as i32;
         if let Some(y)=ground(&world,x,z) {
-            commands.spawn((Mesh3d(art.mesh.clone()),MeshMaterial3d(art.mat.clone()),
-                Transform::from_xyz(x as f32+0.5,y+0.675,z as f32+0.5),
-                NightCrawler{health:12.0,cooldown:0.0}));
+            commands.spawn((Transform::from_xyz(x as f32+0.5,y+0.675,z as f32+0.5),
+                Visibility::Inherited,NightCrawler{health:12.0,cooldown:0.0})).with_children(|parent|{
+                for (at,scale) in [(Vec3::new(0.,0.05,0.),Vec3::new(0.65,0.66,0.45)),
+                    (Vec3::new(0.,0.56,0.),Vec3::new(0.52,0.43,0.52)),
+                    (Vec3::new(-0.41,0.04,0.05),Vec3::new(0.17,0.67,0.22)),
+                    (Vec3::new(0.41,0.04,0.05),Vec3::new(0.17,0.67,0.22)),
+                    (Vec3::new(-0.17,-0.43,0.),Vec3::new(0.24,0.52,0.29)),
+                    (Vec3::new(0.17,-0.43,0.),Vec3::new(0.24,0.52,0.29))] {
+                    parent.spawn((Mesh3d(art.mesh.clone()),MeshMaterial3d(art.mat.clone()),Transform::from_translation(at).with_scale(scale)));
+                }
+            });
         }
     }
 }

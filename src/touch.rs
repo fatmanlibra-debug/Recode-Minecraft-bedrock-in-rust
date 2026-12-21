@@ -52,8 +52,12 @@ pub fn touch_input(
     for t in touches.iter_just_pressed() {
         let p = t.position();
         let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
-        let role = if layout.action.contains(p) {input.action=true;Role::Ignore
-        } else if layout.page.contains(p) { input.next_page = true; Role::Ignore
+        let role = if hotbar.catalog_open {
+            if let Some(page)=layout.catalog_pages.iter().position(|r|r.contains(p)){hotbar.choose_page(page);info!("ARCHIPELAGO_PAGE {}",page);}
+            else if !layout.catalog.contains(p){hotbar.catalog_open=false;}
+            Role::Ignore
+        } else if layout.action.contains(p) {input.action=true;Role::Ignore
+        } else if layout.page.contains(p) { hotbar.catalog_open=true;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
         } else if hotbar.survival && layout.recipe.contains(p) {input.next_recipe=true;Role::Ignore
         } else if hotbar.survival && layout.eat.contains(p) {input.eat=true;Role::Ignore

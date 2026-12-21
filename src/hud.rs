@@ -12,6 +12,8 @@ use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
 
 /// Single source of truth for UI geometry, shared by drawing and touch hit-testing.
+pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials"];
+
 pub struct Layout {
     pub w: f32,
     pub h: f32,
@@ -28,6 +30,8 @@ pub struct Layout {
     pub stick_radius: f32,
     pub slot: f32,
     pub hand:Rect,
+    pub catalog:Rect,
+    pub catalog_pages:[Rect;PAGE_COUNT],
 }
 
 impl Layout {
@@ -55,6 +59,14 @@ impl Layout {
         let button_left=(w-5.0*small-16.0)/2.0;
         let top_button=|i:f32| Rect::new(button_left+i*(small+4.0),25.0,button_left+i*(small+4.0)+small,53.0);
         let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);let action=top_button(4.0);
+        let cw=(w*0.82).min(450.0);let ch=(h-86.0).min(270.0).max(120.0);
+        let catalog=Rect::new((w-cw)/2.0, (h-ch)/2.0, (w+cw)/2.0, (h+ch)/2.0);
+        let rw=(cw-23.0)/2.0;let rh=(ch-42.0)/5.0;
+        let catalog_pages=std::array::from_fn(|i|{
+            let x=catalog.min.x+8.0+(i%2) as f32*(rw+7.0);
+            let y=catalog.min.y+32.0+(i/2) as f32*rh;
+            Rect::new(x,y,x+rw,y+rh-3.0)
+        });
         Self {
             w,
             h,
@@ -64,13 +76,16 @@ impl Layout {
             down,
             sprint, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
-            slot,hand,
+            slot,hand,catalog,catalog_pages,
         }
     }
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
+    CatalogPanel,
+    CatalogTitle,
+    CatalogPage(usize),
     HotbarStrip,
     ViewModel,
     NightShade,
@@ -171,6 +186,20 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         HudPart::HotbarSelection,
     ));
     for i in 0..9 { text_node(&mut commands,HudPart::Count(i),11.0,""); }
+    // Direct navigation uses existing immutable hotbar page textures and one overlay camera.
+    commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
+        BackgroundColor(Color::srgb(0.07,0.13,0.14)),BorderColor(Color::srgb(0.50,0.68,0.57)),
+        BorderRadius::all(Val::Px(8.0)),GlobalZIndex(45),Visibility::Hidden,HudPart::CatalogPanel));
+    commands.spawn((Text::new("Choose inventory page"),TextFont{font_size:14.0,..default()},
+        TextColor(Color::WHITE),TextLayout::new_with_justify(JustifyText::Center),
+        Node{position_type:PositionType::Absolute,..default()},GlobalZIndex(48),Visibility::Hidden,HudPart::CatalogTitle));
+    for (i,name) in PAGE_NAMES.iter().enumerate(){
+        commands.spawn((Node{position_type:PositionType::Absolute,align_items:AlignItems::Center,
+            justify_content:JustifyContent::Center,border:UiRect::all(Val::Px(1.0)),..default()},
+            BackgroundColor(Color::srgb(0.12,0.21,0.22)),BorderColor(Color::srgb(0.40,0.50,0.48)),
+            BorderRadius::all(Val::Px(4.0)),GlobalZIndex(47),Visibility::Hidden,HudPart::CatalogPage(i)))
+            .with_children(|p|{p.spawn((Text::new(*name),TextFont{font_size:13.0,..default()},TextColor(Color::WHITE)));});
+    }
     button(&mut commands,HudPart::Page,"BLOCKS");
     button(&mut commands,HudPart::Craft,"MAKE");
     button(&mut commands,HudPart::Recipe,"RECIPE");
@@ -279,6 +308,7 @@ pub fn update_hud(
         *logged_size=size;let scale=window.scale_factor();
         info!("CLEARWATER_HUD_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.slots[0].min.x*scale,layout.slots[0].min.y*scale,layout.slots[8].max.x*scale,layout.slots[8].max.y*scale);
+        info!("ARCHIPELAGO_PICKER {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,((layout.page.min.x+layout.page.max.x)*0.5)*scale,((layout.page.min.y+layout.page.max.y)*0.5)*scale,((layout.catalog_pages[9].min.x+layout.catalog_pages[9].max.x)*0.5)*scale,((layout.catalog_pages[9].min.y+layout.catalog_pages[9].max.y)*0.5)*scale);
         info!("MEADOW_VIEW_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.hand.min.x*scale,layout.hand.min.y*scale,layout.hand.max.x*scale,layout.hand.max.y*scale);
     }
@@ -310,6 +340,16 @@ pub fn update_hud(
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
+            HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogPage(_)=>{
+                let rect=match *part{
+                    HudPart::CatalogPanel=>layout.catalog,
+                    HudPart::CatalogTitle=>Rect::new(layout.catalog.min.x+4.0,layout.catalog.min.y+5.0,layout.catalog.max.x-4.0,layout.catalog.min.y+29.0),
+                    HudPart::CatalogPage(i)=>layout.catalog_pages[i],_=>unreachable!()
+                };
+                place(&mut node,rect);
+                if let Some(mut v)=vis {let wanted=if hotbar.catalog_open {Visibility::Inherited}else{Visibility::Hidden};if *v!=wanted{*v=wanted;}}
+                if let HudPart::CatalogPage(i)=*part {set_bg(bg,if hotbar.page==i{Color::srgb(0.30,0.43,0.35)}else{Color::srgb(0.12,0.21,0.22)});}
+            }
             HudPart::ViewModel=>place(&mut node,layout.hand),
             HudPart::NightShade=>{
                 place(&mut node,Rect::new(0.0,0.0,w,h));
@@ -403,8 +443,8 @@ pub fn update_hud(
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
-                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)}
-                else {format!("Creative  |  Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
+                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  {} {}/{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT)}
+                else {format!("Creative  |  {} {}/{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT)};
                 if text.0!=line{text.0=line;}
             }}
             HudPart::VitalText(i)=>{
@@ -414,7 +454,7 @@ pub fn update_hud(
             HudPart::RecipeInfo => {
                 let line=if !hotbar.survival {String::new()} else if let Some(r)=hotbar.selected_recipe(){
                     let extra=r.extra.map(|(id,c)|format!(" + {c} {}",crate::blocks::Block::from_u8(id).name())).unwrap_or_default();
-                    format!("{} {}{} -> {} {}",r.cost,crate::blocks::Block::from_u8(r.input).name(),extra,r.amount,crate::blocks::Block::from_u8(r.output).name())
+                    format!("{} {}{} -> {} {}{}",r.cost,crate::blocks::Block::from_u8(r.input).name(),extra,r.amount,crate::blocks::Block::from_u8(r.output).name(),crate::player::recipe_station(r).map(|b|format!(" @ {}",b.name())).unwrap_or_default())
                 } else {String::new()};
                 if text.0!=line{text.0=line;}
             }

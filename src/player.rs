@@ -52,22 +52,25 @@ pub struct Hotbar {
     pub inventory: [u16; BLOCK_COUNT],
     pub recipes: Vec<crate::launch::Recipe>,
     pub recipe_cursor: usize,
+    pub catalog_open: bool,
+    pub mining: Option<(IVec3,Block,Block,u8)>,
     pub notice: String,
 }
 
 impl Default for Hotbar {
- fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,notice:String::new()}}
+ fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,mining:None,notice:String::new()}}
 }
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
-        self.selected = i.min(8);
+        self.selected = i.min(8);self.mining=None;
         self.recipe_cursor=0;self.notice.clear();
         self.label_timer = 1.6;
     }
     pub fn block(&self) -> Block {
         HOTBAR[self.page * 9 + self.selected]
     }
-    pub fn cycle_page(&mut self) { self.page = (self.page + 1) % PAGE_COUNT; self.recipe_cursor=0; self.notice.clear(); self.label_timer = 1.6; }
+    pub fn cycle_page(&mut self) { self.choose_page((self.page + 1) % PAGE_COUNT); }
+    pub fn choose_page(&mut self, page:usize) {self.page=page.min(PAGE_COUNT-1);self.catalog_open=false;self.mining=None;self.recipe_cursor=0;self.notice.clear();self.label_timer=1.6;}
     pub fn count(&self, block: Block) -> u16 { self.inventory[block as usize] }
     pub fn add(&mut self, block: Block, amount: u16) { let n = &mut self.inventory[block as usize]; *n = n.saturating_add(amount).min(999); }
     pub fn selected_recipe(&self)->Option<crate::launch::Recipe> {
@@ -91,6 +94,7 @@ impl Hotbar {
         }
         self.label_timer=3.0;
     }
+    pub fn has_selected(&self, block:Block)->bool{self.block()==block&&(!self.survival||self.count(block)>0)}
     pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let n=&mut self.inventory[block as usize]; if *n == 0 { return false; } *n -= 1; true }
 }
 
@@ -340,6 +344,10 @@ pub fn player_physics(
     let fwd = Vec3::new(-p.yaw.sin(), 0.0, -p.yaw.cos());
     let right = Vec3::new(p.yaw.cos(), 0.0, -p.yaw.sin());
     let mut wish = right * input.move_axis.x + fwd * input.move_axis.y;
+    // Diving follows the aim vector rather than adding unbounded diagonal speed.
+    if in_water&&!p.flying&&!p.rafting&&!input.jump&&!input.descend {
+        wish=right*input.move_axis.x+fwd*input.move_axis.y*p.pitch.cos();
+    }
     if wish.length() > 1.0 {
         wish = wish.normalize();
     }
@@ -465,6 +473,30 @@ fn claim_salvage(hotbar:&mut Hotbar,seed:u32,hit:IVec3)->bool {
     true
 }
 
+/// Number of deliberate mining pulses. Tools are reusable in this preview.
+fn mining_pulses(block:Block,tool:Block)->Option<u8>{
+    use Block::*;
+    let pick=matches!(tool,StonePick|IronPick);
+    let iron=tool==IronPick;
+    if matches!(block,Gold|Crystal|TideCrystal)&&!iron{return None;}
+    if matches!(block,Iron|Copper|Quartz)&&!pick{return None;}
+    Some(match block {
+        Stone|Cobble|Slate|Granite|Basalt|ReefStone|ReefBrick|StoneBricks|Coal|Iron|Copper|Quartz|Gold|Crystal|TideCrystal|PressureBrick=>if iron{1}else if pick{2}else{5},
+        Log|PineLog|BirchLog|Driftwood|Planks|PinePlanks|BirchPlanks=>if tool==Hatchet{1}else{3},
+        _=>1,
+    })
+}
+pub fn recipe_station(r:crate::launch::Recipe)->Option<Block>{
+    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93=>Some(Block::Workbench),_=>None}
+}
+fn near_station(world:&VoxelWorld,eye:Vec3,station:Block)->bool {
+    let p=eye.floor().as_ivec3();
+    (-3..=3).any(|x|(-3..=3).any(|z|(-2..=1).any(|y|{
+        let c=p+IVec3::new(x,y,z);
+        world.get(c)==station&&eye.distance_squared(c.as_vec3()+Vec3::splat(0.5))<=16.0
+    })))
+}
+
 pub fn block_interaction(
     input: Res<PlayerInput>,
     mut hotbar: ResMut<Hotbar>,
@@ -477,11 +509,18 @@ pub fn block_interaction(
     let Ok(tf) = q.get_single() else { return; };
     if input.next_page { hotbar.cycle_page(); }
     if input.next_recipe {hotbar.next_recipe();}
-    if input.craft { hotbar.craft(); }
+    if input.craft {
+        let station=hotbar.selected_recipe().and_then(recipe_station);
+        if hotbar.survival && station.is_some_and(|b|!near_station(&world,tf.translation,b)){
+            hotbar.notice=format!("Craft near a {}",station.unwrap().name());hotbar.label_timer=3.0;
+        }else{hotbar.craft();}
+    }
     if input.break_ || input.place {
         swing.0 = 1.0;
     }
-    let Some((hit, normal)) = selection.hit else { return; };
+    let Some((hit, normal)) = selection.hit else { hotbar.mining=None;return; };
+    if hotbar.mining.is_some_and(|(p,_,_,_)|p!=hit) {hotbar.mining=None;}
+    if input.place{hotbar.mining=None;}
     if input.break_ {
         let b = world.get(hit);
         if b.is_breakable() {
@@ -494,6 +533,18 @@ pub fn block_interaction(
                 }
                 let replacement=world.replacement_after_break(hit);
                 dirty.0.extend(world.set_block(hit,replacement));return;
+            }
+            if hotbar.survival {
+                let tool=if hotbar.count(hotbar.block())>0{hotbar.block()}else{Block::Air};
+                let Some(required)=mining_pulses(b,tool) else {
+                    hotbar.notice="Use the correct pick to mine this ore".into();hotbar.label_timer=2.0;hotbar.mining=None;return;
+                };
+                let pulses=match hotbar.mining{Some((p,t,old,n)) if p==hit&&t==b&&old==tool=>n.saturating_add(1),_=>1};
+                if pulses<required {
+                    hotbar.mining=Some((hit,b,tool,pulses));
+                    hotbar.notice=format!("Mining {} {}/{}",b.name(),pulses,required);hotbar.label_timer=1.0;return;
+                }
+                hotbar.mining=None;
             }
             if hotbar.survival { let drop=if b==Block::Stone {Block::Cobble} else {b}; if hotbar.count(drop)>=999 {return;} hotbar.add(drop,if b==Block::BerryBush {2} else {1}); }
             let replacement=world.replacement_after_break(hit);
@@ -568,6 +619,14 @@ pub fn draw_selection(selection: Res<Selection>, mut gizmos: Gizmos) {
 mod inventory_tests {
     use super::*;
     use crate::launch::{LaunchConfig,Recipe};
+    #[test] fn mining_progression_and_stations(){
+        assert_eq!(mining_pulses(Block::Log,Block::Air),Some(3));
+        assert_eq!(mining_pulses(Block::Log,Block::Hatchet),Some(1));
+        assert_eq!(mining_pulses(Block::Iron,Block::Air),None);
+        assert_eq!(mining_pulses(Block::Iron,Block::StonePick),Some(2));
+        assert_eq!(mining_pulses(Block::Gold,Block::IronPick),Some(1));
+        assert_eq!(recipe_station(Recipe::double(14,1,13,1,81,1)),Some(Block::Kiln));
+    }
     #[test] fn creative_and_survival_spending() {
         let mut h=Hotbar::default();
         assert!(h.consume(Block::Dirt));
@@ -583,7 +642,7 @@ mod inventory_tests {
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);
