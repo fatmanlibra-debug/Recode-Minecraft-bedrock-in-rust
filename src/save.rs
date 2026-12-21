@@ -36,23 +36,40 @@ struct SaveData {
 
 fn full_health() -> f32 { 20.0 }
 
-fn load(config: &LaunchConfig) -> Option<SaveData> {
-    let text = fs::read_to_string(config.world_path()).ok()?;
-    match ron::from_str::<SaveData>(&text) {
-        Ok(d) => Some(d),
-        Err(e) => {
-            warn!("Unreadable save: {e}");
-            let path=config.world_path();
-            let backup=path.with_extension("unreadable.ron");
-            if !backup.exists() { if let Err(err)=fs::copy(&path,&backup){error!("Could not preserve unreadable save: {err}");} }
-            None
-        }
+#[derive(Resource)]
+pub struct SaveProtection(pub bool);
+
+fn parse_world(text:&str)->Result<SaveData,String>{
+    let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
+    if d.generator>3 {return Err("World requires a newer terrain generator".into());}
+    if d.edits.iter().any(|(_,id)|*id as usize>=BLOCK_COUNT){return Err("World contains blocks from a newer engine".into());}
+    Ok(d)
+}
+
+fn load(config: &LaunchConfig) -> Result<Option<SaveData>,String> {
+    let path=config.world_path();
+    match fs::read_to_string(&path){
+        Ok(text)=>parse_world(&text).map(Some),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(None),
+        Err(e)=>Err(e.to_string()),
     }
 }
 
 /// Runs before everything else: builds the world resource and the initial player state.
 pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
-    let save = load(&config);
+    let path=config.world_path();
+    let recovery=path.with_extension("recovery");
+    let (save,protected)=match load(&config){
+        Ok(save)=>{let _=fs::remove_file(&recovery);(save,false)},
+        Err(e)=>{
+            error!("World save protected: {e}. Temporary session will not write to original.");
+            if let Err(err)=fs::write(&recovery,e.as_bytes()){error!("Could not write recovery marker: {err}");}
+            let copy=path.with_extension("unreadable.ron");
+            if !copy.exists(){let _=fs::copy(&path,&copy);}
+            (None,true)
+        }
+    };
+    commands.insert_resource(SaveProtection(protected));
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     // Old RON saves omit generator and therefore always regenerate legacy terrain.
     let generator=save.as_ref().map(|s|s.generator.min(3)).unwrap_or(config.generator);
@@ -180,7 +197,9 @@ pub fn autosave(
     config: Res<LaunchConfig>,
     vitals: Res<Vitals>,
     mut timer: Local<f32>,
+    protection: Res<SaveProtection>,
 ) {
+    if protection.0{return;}
     *timer += time.delta_secs();
     let mut now = keys.just_pressed(KeyCode::F5);
     for ev in lifecycle.read() {
@@ -201,7 +220,10 @@ mod migration_tests {
     #[test]
     fn frontier_inventory_and_generator_roundtrip() {
         let old=r#"(seed:12,pos:(1.0,25.0,2.0),yaw:0.0,pitch:0.0,slot:0,time:0.2,flying:false,edits:[((2,20,-1),20)],page:3,inventory:(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),inventory_extra:(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18),generator:1)"#;
-        let mut d:SaveData=ron::from_str(old).unwrap();
+        let mut d=parse_world(old).unwrap();
+        assert!(parse_world(&old.replace("generator:1","generator:99")).is_err());
+        assert!(parse_world(&old.replace("((2,20,-1),20)","((2,20,-1),255)")).is_err());
+        assert!(parse_world("(broken)").is_err());
         assert_eq!(d.generator,1);assert_eq!(d.inventory_extra[17],18);assert_eq!(d.inventory_aquatic,[0;27]);assert_eq!(d.inventory_depths,[0;10]);
         d.generator=3;d.inventory_aquatic[17]=42;d.inventory_depths[9]=99;d.edits.push(([3,15,4],42));
         let d:SaveData=ron::from_str(&ron::to_string(&d).unwrap()).unwrap();

@@ -2,16 +2,49 @@ plugins {
     id 'com.android.application'
 }
 
+// QA is intentionally isolated. Stable builds require an owner-managed signing key.
+def appId = providers.gradleProperty('voxelwildApplicationId').getOrElse('com.voxelwild.mobile.qa')
+def allowedIds = ['com.voxelwild.mobile.qa','com.voxelwild.mobile','com.voxelwild.game','com.voxelwild.tides08','com.voxelwild.depthspreview']
+if (!allowedIds.contains(appId)) throw new GradleException("Unrecognized Voxelwild package ID")
+def stable = appId != 'com.voxelwild.mobile.qa'
+def code = providers.gradleProperty('voxelwildVersionCode').getOrElse('9').toInteger()
+if (code < 8 || code > 2100000000) throw new GradleException("Invalid version code")
+def name = providers.gradleProperty('voxelwildVersionName').getOrElse('0.8.2')
+def keyPath = System.getenv('VOXELWILD_KEYSTORE_PATH')
+def storePass = System.getenv('VOXELWILD_KEYSTORE_PASSWORD')
+def releaseAlias = System.getenv('VOXELWILD_KEY_ALIAS') ?: 'voxelwild'
+def privatePassword = System.getenv('VOXELWILD_KEY_PASSWORD') ?: storePass
+if (stable && (!keyPath || !storePass)) throw new GradleException("Stable APK requires a persistent private signing key; no debug fallback")
 android {
+    signingConfigs {
+        if (stable) {
+            stableRelease {
+                storeFile file(keyPath)
+                storePassword storePass
+                keyAlias releaseAlias
+                keyPassword privatePassword
+                storeType 'PKCS12'
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (stable) signingConfig signingConfigs.stableRelease
+        }
+        release {
+            if (stable) signingConfig signingConfigs.stableRelease
+        }
+    }
     namespace 'com.example.rustvoxelsandbox'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.voxelwild.depthspreview'
+        applicationId appId
+        manifestPlaceholders = [voxelwildLabel: stable ? 'Voxelwild Mobile' : 'Voxelwild Migration Preview']
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '0.8.1-preview.1'
+        versionCode code
+        versionName name
     }
 
     sourceSets {

@@ -21,7 +21,11 @@ impl Default for LaunchConfig {
 }
 pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
-    {PathBuf::from("/data/data/com.voxelwild.depthspreview/files")}
+    {
+        // Build and packaging select the same whitelisted package; the default is QA only.
+        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.mobile.qa");
+        PathBuf::from("/data/data").join(package).join("files")
+    }
     #[cfg(not(target_os="android"))]
     {directories::ProjectDirs::from("com","RustVoxel","SandboxDepthsPreview").map(|p|p.data_local_dir().to_path_buf()).unwrap_or_else(||PathBuf::from("."))}
 }

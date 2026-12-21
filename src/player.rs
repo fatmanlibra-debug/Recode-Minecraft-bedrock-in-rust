@@ -151,7 +151,9 @@ pub fn spawn_player(
     atlas: Res<Atlas>,
     mut hotbar: ResMut<Hotbar>,
     config: Res<crate::launch::LaunchConfig>,
+    protection: Res<crate::save::SaveProtection>,
 ) {
+    if protection.0{hotbar.notice="TEMPORARY SESSION - original save protected".into();hotbar.label_timer=12.0;}
     hotbar.selected = init.slot.min(8);
     hotbar.page = init.page.min(PAGE_COUNT-1);
     hotbar.inventory = init.inventory;

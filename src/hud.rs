@@ -228,6 +228,7 @@ pub fn update_hud(
     atlas:Res<Atlas>,
     world:Res<crate::world::VoxelWorld>,
     vitals: Res<crate::survival::Vitals>,
+    protection: Res<crate::save::SaveProtection>,
     mut icons: Query<(&HudIcon, &mut ImageNode)>,
     player: Query<(&Transform, &Player)>,
     mut fps: Local<f32>,
@@ -351,7 +352,7 @@ pub fn update_hud(
         match *part {
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
-                let line=if hotbar.survival {format!("Health {:.0}/20 | Food {:.0}/20 | Air {:.0}/20 | {}/{}",vitals.health,vitals.hunger,vitals.oxygen,hotbar.page+1,PAGE_COUNT)}
+                let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Health {:.0}/20 | Food {:.0}/20 | Air {:.0}/20 | {}/{}",vitals.health,vitals.hunger,vitals.oxygen,hotbar.page+1,PAGE_COUNT)}
                 else {format!("Creative | Blocks {}/{}",hotbar.page+1,PAGE_COUNT)};
                 if text.0!=line{text.0=line;}
             }}
