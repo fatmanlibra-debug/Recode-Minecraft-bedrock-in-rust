@@ -66,9 +66,20 @@ public final class LauncherActivity extends Activity {
         prefs = getSharedPreferences("launcher_v1", MODE_PRIVATE);
         try { packs = new JSONArray(prefs.getString("packs", "[]")); } catch (Exception ignored) {}
         current = Math.max(0, Math.min(SLOTS - 1, prefs.getInt("slot", 0)));
+        if(state!=null){
+            restoreSlot=state.getInt("restoreSlot",-1);
+            exportProfile=state.getString("exportProfile");
+            int exportSlot=state.getInt("exportSlot",-1);
+            if(exportSlot>=0&&exportSlot<SLOTS)exportFile=worldFile(exportSlot);
+        }
         ensureBuiltins();
         buildUi();
         readWorld();
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);out.putInt("restoreSlot",restoreSlot);out.putString("exportProfile",exportProfile);
+        int slot=-1;for(int i=0;i<SLOTS;i++)if(worldFile(i).equals(exportFile)){slot=i;break;}
+        out.putInt("exportSlot",slot);
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private GradientDrawable background(int color,int stroke,int radius){
@@ -146,6 +157,13 @@ public final class LauncherActivity extends Activity {
     private void buildUi(){
         LinearLayout outer=vertical();outer.setBackgroundColor(INK);outer.setPadding(dp(14),dp(8),dp(14),dp(8));
         outer.setFocusableInTouchMode(true);
+        if(android.os.Build.VERSION.SDK_INT>=35){
+            outer.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(dp(14)+bars.left,dp(8)+bars.top,dp(14)+bars.right,dp(8)+bars.bottom);
+                return insets;
+            });
+        }
         LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon=new ImageView(this);icon.setImageResource(android.R.drawable.ic_menu_compass);
         icon.setColorFilter(ACCENT);icon.setContentDescription(null);brand.addView(icon,new LinearLayout.LayoutParams(dp(29),dp(29)));
@@ -207,11 +225,16 @@ public final class LauncherActivity extends Activity {
         playTab=button(tabs,"Play",v->showTab(0));lockerTab=button(tabs,"Locker",v->showTab(1));versionsTab=button(tabs,"Versions",v->showTab(2));
         for(Button button:new Button[]{playTab,lockerTab,versionsTab}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(4),dp(3),0);button.setLayoutParams(lp);}
         status=label("",12);status.setTextColor(ACCENT);status.setMaxLines(3);status.setPadding(dp(3),dp(4),dp(3),dp(2));outer.addView(status);
-        outer.addView(tabs);setContentView(outer);outer.requestFocus();
+        outer.addView(tabs);setContentView(outer);outer.requestApplyInsets();outer.requestFocus();
         worlds.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> a,View v,int position,long id){if(!rebuildingWorlds&&a.getSelectedItemPosition()==position&&position!=current){if(busy||!saveWorld()){worlds.setSelection(current);return;}current=position;readWorld();if(activeTab==1)refreshLocker();}}
             public void onNothingSelected(AdapterView<?> a){}
         });
+        AdapterView.OnItemSelectedListener updateSummary=new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> a,View v,int position,long id){refreshDetails();}
+            public void onNothingSelected(AdapterView<?> a){}
+        };
+        modes.setOnItemSelectedListener(updateSummary);generation.setOnItemSelectedListener(updateSummary);
         showTab(0);
     }
     private void editionCard(LinearLayout root,String name,String pkg,String page,String description){
@@ -359,7 +382,7 @@ public final class LauncherActivity extends Activity {
         catch(Exception e){status.setText("No web browser is available. Releases: "+url);}
     }
     private void exportWorld() {
-        if(!saveWorld())return;
+        if(busy||!saveWorld())return;
         if(!worldSave().isFile()){status.setText("Play this world and let it save before exporting.");return;}
         try{
             JSONObject meta=new JSONObject();
@@ -391,6 +414,7 @@ public final class LauncherActivity extends Activity {
         }).start();
     }
     private void restoreWorld() {
+        if(busy)return;
         if(worldSave().exists()||prefs.getBoolean(key("launched"),false)){
             status.setText("Select an unused world slot to restore without overwriting data.");return;
         }
@@ -401,7 +425,7 @@ public final class LauncherActivity extends Activity {
     private void readBackup(Uri uri) {
         final int slot=restoreSlot;
         if(slot<0||slot>=SLOTS)return;
-        play.setEnabled(false);worlds.setEnabled(false);
+        busy=true;play.setEnabled(false);worlds.setEnabled(false);expedition.setEnabled(false);status.setText("Reading world backup…");
         new Thread(()->{
             try{
                 byte[] compressed;
@@ -432,11 +456,12 @@ public final class LauncherActivity extends Activity {
                 catch(IOException ex){if(output!=null)atomic.failWrite(output);throw ex;}
                 String k="world_"+slot+"_";
                 if(!prefs.edit().putString(k+"name",n).putString(k+"seed",seedText).putInt(k+"mode",mode).putInt(k+"generator",gen).putBoolean(k+"launched",true).commit())throw new IOException("Backup saved but profile settings could not be persisted.");
-                runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);readWorld();refreshWorldPicker();status.setText("Backup restored into an unused slot.");});
-            }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);worlds.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
+                runOnUiThread(()->{busy=false;play.setEnabled(true);worlds.setEnabled(true);expedition.setEnabled(true);readWorld();refreshWorldPicker();status.setText("Backup restored into an unused slot.");});
+            }catch(Exception e){runOnUiThread(()->{busy=false;play.setEnabled(true);worlds.setEnabled(true);expedition.setEnabled(true);status.setText("Restore failed: "+e.getMessage());});}
         }).start();
     }
     private void openPack() {
+        if(busy)return;
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("*/*");
         startActivityForResult(intent,PICK_PACK);
