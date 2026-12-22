@@ -22,6 +22,8 @@ pub struct Layout {
     pub fly: Rect,
     pub down: Rect,
     pub sprint: Rect,
+    pub mine: Rect,
+    pub build: Rect,
     pub page: Rect,
     pub craft: Rect,
     pub recipe:Rect,
@@ -59,10 +61,11 @@ impl Layout {
         let down = Rect::new(jump.min.x - btn - 14.0, jump.min.y, jump.min.x - 14.0, jump.max.y);
         // Sprint sits beside the flight toggle, clear of the hotbar at the bottom edge.
         let sprint = Rect::new(down.min.x, fly.min.y, down.max.x, fly.max.y);
-        let small=((w-28.0)/5.0).clamp(38.0,72.0);
-        let button_left=(w-5.0*small-16.0)/2.0;
+        // A single reachable toolbar: actions are separated from look gestures.
+        let small=((w-36.0)/7.0).clamp(30.0,72.0);
+        let button_left=(w-7.0*small-24.0)/2.0;
         let top_button=|i:f32| Rect::new(button_left+i*(small+4.0),25.0,button_left+i*(small+4.0)+small,53.0);
-        let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);let action=top_button(4.0);
+        let page=top_button(0.0);let craft=top_button(1.0);let recipe=top_button(2.0);let eat=top_button(3.0);let action=top_button(4.0);let mine=top_button(5.0);let build=top_button(6.0);
         let cw=(w*0.94).min(620.0);
         let ct=55.0;let cb=(top-22.0).max(ct+110.0);
         let catalog=Rect::new((w-cw)/2.0,ct,(w+cw)/2.0,cb);
@@ -89,7 +92,7 @@ impl Layout {
             jump,
             fly,
             down,
-            sprint, page, craft, recipe,eat,action,
+            sprint, mine, build, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
             slot,hand,catalog,catalog_cells,catalog_nav,book,book_rows,book_nav,
         }
@@ -104,7 +107,7 @@ pub enum HudPart {
     CatalogCell(usize),
     CatalogCount(usize),
     CatalogNav(usize),
-    HotbarStrip,
+    HotbarSlot(usize),
     ViewModel,
     NightShade,
     HotbarSelection,
@@ -123,6 +126,8 @@ pub enum HudPart {
     Fly,
     Down,
     Sprint,
+    Mine,
+    Build,
     CrossH,
     CrossV,
     CrossShadowH,
@@ -177,7 +182,7 @@ fn text_node(commands: &mut Commands, part: HudPart, size: f32, text: &str) {
 pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     // A dedicated overlay view loads the already rendered scene, rather than sharing
     // the 3D camera's render graph and depth/mesh processing.
-    info!("CLEARWATER_HUD immutable strips={} overlay camera=2d; MEADOW_HUD isometric cubes, viewmodel and night shade",PAGE_COUNT);
+    info!("CLEARWATER_HUD immutable slots={} overlay camera=2d; MEADOW_HUD isometric cubes, viewmodel and night shade",PAGE_COUNT);
     commands.spawn((
         Camera2d,
         Camera {order:1,clear_color:ClearColorConfig::None,..default()},
@@ -190,12 +195,10 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         BackgroundColor(Color::NONE),GlobalZIndex(-10),HudPart::NightShade));
     commands.spawn((Node{position_type:PositionType::Absolute,..default()},
         ImageNode::new(atlas.empty_hand.clone()),GlobalZIndex(8),HudPart::ViewModel));
-    commands.spawn((
-        Node {position_type:PositionType::Absolute,..default()},
-        ImageNode::new(atlas.hud_pages[0].clone()),
-        GlobalZIndex(20),
-        HudPart::HotbarStrip,
-    ));
+    for i in 0..9 {
+        commands.spawn((Node{position_type:PositionType::Absolute,..default()},
+            ImageNode::new(atlas.icons[0].clone()),GlobalZIndex(20),HudPart::HotbarSlot(i)));
+    }
     commands.spawn((
         Node {position_type:PositionType::Absolute,border:UiRect::all(Val::Px(2.0)),..default()},
         BorderColor(Color::srgb(0.98,0.88,0.65)),
@@ -246,6 +249,8 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     button(&mut commands, HudPart::Fly, "FLY");
     button(&mut commands, HudPart::Down, "DOWN");
     button(&mut commands, HudPart::Sprint, "SPRINT");
+    button(&mut commands, HudPart::Mine, "MINE");
+    button(&mut commands, HudPart::Build, "BUILD");
     for part in [HudPart::CrossShadowH,HudPart::CrossShadowV,HudPart::CrossH, HudPart::CrossV] {
         commands.spawn((
             Node {
@@ -339,6 +344,7 @@ pub fn update_hud(
         info!("EXPANSE_BOOK_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             (layout.recipe.min.x+layout.recipe.max.x)*0.5*scale,(layout.recipe.min.y+layout.recipe.max.y)*0.5*scale,
             (layout.book_rows[0].min.x+layout.book_rows[0].max.x)*0.5*scale,(layout.book_rows[0].min.y+layout.book_rows[0].max.y)*0.5*scale);
+        info!("HARBOR_ACTION_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,layout.mine.center().x*scale,layout.mine.center().y*scale,layout.build.center().x*scale,layout.build.center().y*scale);
         info!("MEADOW_VIEW_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.hand.min.x*scale,layout.hand.min.y*scale,layout.hand.max.x*scale,layout.hand.max.y*scale);
     }
@@ -388,7 +394,7 @@ pub fn update_hud(
             }
             HudPart::CrossShadowH=>place(&mut node,Rect::new(w/2.0-10.0,h/2.0-2.0,w/2.0+10.0,h/2.0+2.0)),
             HudPart::CrossShadowV=>place(&mut node,Rect::new(w/2.0-2.0,h/2.0-10.0,w/2.0+2.0,h/2.0+10.0)),
-            HudPart::HotbarStrip=>place(&mut node,Rect::new(layout.slots[0].min.x,layout.slots[0].min.y,layout.slots[8].max.x,layout.slots[8].max.y)),
+            HudPart::HotbarSlot(i)=>place(&mut node,layout.slots[i]),
             HudPart::HotbarSelection=>place(&mut node,layout.slots[hotbar.selected.min(8)]),
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x+r.width()*0.35,r.max.y-12.0,r.max.x,r.max.y)); }
             HudPart::Page => place(&mut node,layout.page),
@@ -406,6 +412,10 @@ pub fn update_hud(
                 if let Some(mut v)=vis {let want=if hotbar.survival{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
             }
             HudPart::Jump => place(&mut node, layout.jump),
+            HudPart::Mine|HudPart::Build=>{
+                let rect=if *part==HudPart::Mine{layout.mine}else{layout.build};place(&mut node,rect);
+                if let Some(mut v)=vis{let want=if rect.height()>=24.0&&!hotbar.catalog_open&&!hotbar.recipe_book{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
+            }
             HudPart::Fly => {
                 place(&mut node, layout.fly);
                 if let Some(mut v)=vis { let want=if hotbar.survival {Visibility::Hidden} else {Visibility::Inherited};if *v!=want {*v=want;} }
@@ -556,32 +566,28 @@ mod layout_tests {
     #[test] fn touch_slots_do_not_overlap_action_buttons() {
         for (w,h) in [(480.,270.),(640.,360.),(1280.,720.),(1080.,480.),(2340.,1080.)] {
             let l=Layout::new(w,h);
+            assert!(l.mine.height()>=24.0 && l.build.height()>=24.0);
+            for b in [l.page,l.craft,l.recipe,l.eat,l.action]{assert!(!overlaps(l.mine,b)&&!overlaps(l.build,b));}
             for r in l.slots {
                 assert!(!overlaps(r,l.hand));
                 assert!(r.min.x>=0.0 && r.max.x<=w && r.max.y<=h);
-                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat,l.action] {assert!(!overlaps(r,b));}
+                for b in [l.jump,l.down,l.sprint,l.fly,l.page,l.craft,l.recipe,l.eat,l.action,l.mine,l.build] {assert!(!overlaps(r,b));}
             }
         }
     }
 }
 
 
-/// The strip is replaced only when a slot changes, never as a per-frame render target.
+/// Each slot uses an immutable, pre-uploaded icon; selection never allocates a texture.
 /// Bag icons and held items use immutable precomputed textures.
 pub fn update_item_images(
-    hotbar:Res<Hotbar>, atlas:Res<Atlas>, config:Res<crate::launch::LaunchConfig>,
-    mut images:ResMut<Assets<Image>>, mut nodes:Query<(&mut ImageNode,&HudPart)>,
-    mut cached:Local<Option<([Block;9],Handle<Image>)>>,
+    hotbar:Res<Hotbar>, atlas:Res<Atlas>, mut nodes:Query<(&mut ImageNode,&HudPart)>,
 ){
-    let slots=std::array::from_fn(|i|hotbar.visible_slot(i));
-    if cached.as_ref().is_none_or(|(old,_)|*old!=slots){
-        *cached=Some((slots,images.add(crate::blocks::compose_hotbar(&config,slots))));
-    }
     let held=hotbar.visible_slot(hotbar.selected);
     let bag=if hotbar.catalog_open{hotbar.bag_items()}else{Vec::new()};
     for (mut image,part) in &mut nodes{
         let desired=match *part{
-            HudPart::HotbarStrip=>&cached.as_ref().unwrap().1,
+            HudPart::HotbarSlot(i)=>&atlas.icons[hotbar.visible_slot(i) as usize],
             HudPart::ViewModel=>&atlas.hands[held as usize],
             HudPart::CatalogCell(i)=>&atlas.icons[bag.get(hotbar.bag_page*27+i).copied().unwrap_or(Block::Air) as usize],
             _=>continue

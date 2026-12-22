@@ -390,6 +390,7 @@ pub fn generate_chunk(
     }
     if generator>=2 { marine_structures(seed,&noise,c,&mut blocks,generator); }
     if generator>=4 {shore_ruins(seed,&noise,c,&mut blocks,generator);}
+    if generator>=6 {harbor_lodges(seed,&noise,c,&mut blocks);}
     if let Some(edits) = edits {
         for (p, b) in edits {
             let lx = p.x.rem_euclid(CS);
@@ -480,6 +481,54 @@ fn shore_ruins(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block],generator
             }}
         }
     }
+}
+
+/// Original frontier lodges and wayposts. Large deterministic grid prevents overlap
+/// and every intersecting chunk reconstructs the same piece independently.
+fn harbor_site(seed:u32,noise:&OpenSimplex,gx:i32,gz:i32)->Option<(i32,i32,i32,bool)> {
+    let ax=gx*56+10+(hash2(gx,gz,seed^8711)*36.) as i32;
+    let az=gz*56+10+(hash2(gx,gz,seed^8712)*36.) as i32;
+    let y=world_height(noise,ax,az,6)+1;
+    if !(EXPANSE_SEA+8..EXPANSE_HEIGHT-12).contains(&y){return None;}
+    for dz in -4..=4 {for dx in -4..=4 {
+        if (world_height(noise,ax+dx,az+dz,6)+1-y).abs()>2{return None;}
+    }}
+    Some((ax,az,y,hash2(gx,gz,seed^8713)>0.68))
+}
+fn harbor_lodges(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block]){
+    let (ox,oz)=(c.x*CS,c.y*CS);
+    for gz in (oz-4).div_euclid(56)..=(oz+CS+4).div_euclid(56){for gx in (ox-4).div_euclid(56)..=(ox+CS+4).div_euclid(56){
+        let Some((ax,az,y,tower))=harbor_site(seed,noise,gx,gz)else{continue;};
+        for z in 0..CS {for x in 0..CS {
+            let dx=x+ox-ax;let dz=z+oz-az;
+            if dx.abs()>3||dz.abs()>3{continue;}
+            // Fill the foundation down to the local column before clearing headroom.
+            let ground=world_height(noise,x+ox,z+oz,6);
+            for fy in ground.min(y-1)..y {blocks[idx(x,fy,z)]=Block::StoneBricks;}
+            for dy in 0..=8{blocks[idx(x,y+dy,z)]=Block::Air;}
+            let edge=dx.abs()==3||dz.abs()==3;
+            let door=dz == -3&&dx==0;
+            let corner=dx.abs()==3&&dz.abs()==3;
+            if tower {
+                if corner{for dy in 0..=5{blocks[idx(x,y+dy,z)]=Block::StoneBricks;}}
+                if edge&&!door{blocks[idx(x,y,z)]=Block::Basalt;}
+                if dx.abs()<=2&&dz.abs()<=2{blocks[idx(x,y+5,z)]=Block::Planks;}
+                if corner{blocks[idx(x,y+6,z)]=Block::Lantern;}
+                if dx==0&&dz==0{blocks[idx(x,y,z)]=Block::TrailMarker;}
+            } else {
+                if edge{for dy in 0..3{
+                    if door&&dy<2{continue;}
+                    if dy==1&&!corner&&(dx==0||dz==0)&&!door{continue;}
+                    blocks[idx(x,y+dy,z)]=if corner{Block::PineLog}else{Block::PinePlanks};
+                }}
+                // Stepped roof and open door, with craft stations at ground level.
+                blocks[idx(x,y+3+(3-dx.abs())/2,z)]=Block::SlateTile;
+                if dx==0&&dz==2{blocks[idx(x,y,z)]=Block::Workbench;}
+                if dx==1&&dz==2{blocks[idx(x,y,z)]=Block::Kiln;}
+                if dx==-1&&dz==2{blocks[idx(x,y,z)]=Block::Lantern;}
+            }
+        }}
+    }}
 }
 
 fn set_local(blocks: &mut [Block], x: i32, y: i32, z: i32, b: Block, overwrite_leaves: bool) {
@@ -660,7 +709,6 @@ impl VoxelWorld {
         let p=pos.floor().as_ivec3();
         if !self.get(p).is_water(){return false;}
         if self.get(p+IVec3::Y).is_water(){return true;}
-        if !self.get(p).is_flow(){return pos.y<self.liquid_surface(p);}
         let corner=|x:i32,z:i32|{
             let mut sum=0.;let mut n=0.;
             for dz in -1..=0{for dx in -1..=0{
@@ -671,7 +719,9 @@ impl VoxelWorld {
         };
         let x=pos.x-p.x as f32;let z=pos.z-p.z as f32;
         let a=corner(p.x,p.z);let b=corner(p.x+1,p.z);let c=corner(p.x,p.z+1);let d=corner(p.x+1,p.z+1);
-        pos.y < p.y as f32+(a*(1.-x)+b*x)*(1.-z)+(c*(1.-x)+d*x)*z
+        // Match the exact two triangles of the visible mesh, not a bilinear approximation.
+        let surface=if x<=z{a+(d-c)*x+(c-a)*z}else{a+(b-a)*x+(d-b)*z};
+        pos.y < p.y as f32+surface
     }
     pub fn horizontal_current(&self,pos:Vec3)->Vec2{
         let p=pos.floor().as_ivec3();
@@ -1086,17 +1136,19 @@ fn water_top(buf:&mut Buf,pad:&Padded,x:i32,y:i32,z:i32,w:i32,d:i32,sloped:bool)
 /// individual sloped quads, avoiding a 256-quad ocean regression.
 fn merge_water_tops(pad:&Padded,buf:&mut Buf){
     for y in 0..pad.occupied_height{
-        let mut mask=[false;(CS*CS) as usize];
+        let mut mask=[None;(CS*CS) as usize];
         for z in 0..CS{for x in 0..CS{
             if !pad.get(x,y,z).is_water()||pad.get(x,y+1,z)!=Block::Air{continue;}
             let flat=[(x,z),(x+1,z),(x,z+1),(x+1,z+1)].iter().all(|&(x,z)|(liquid_corner(pad,x,y,z)-0.875).abs()<0.0001);
-            if flat{mask[(z*CS+x) as usize]=true;}else{water_top(buf,pad,x,y,z,1,1,true);}
+            let tint=water_vertex_tint(pad,x,y,z);
+            let constant=[(x+1,z),(x,z+1),(x+1,z+1)].iter().all(|&(vx,vz)|water_vertex_tint(pad,vx,y,vz)==tint);
+            if flat&&constant{mask[(z*CS+x) as usize]=Some(tint);}else{water_top(buf,pad,x,y,z,1,1,!flat);}
         }}
         for z in 0..CS{for x in 0..CS{
-            if !mask[(z*CS+x) as usize]{continue;}
-            let mut w=1;while x+w<CS&&mask[(z*CS+x+w) as usize]{w+=1;}
-            let mut d=1;while z+d<CS&&(0..w).all(|dx|mask[((z+d)*CS+x+dx) as usize]){d+=1;}
-            for dz in 0..d{for dx in 0..w{mask[((z+dz)*CS+x+dx) as usize]=false;}}
+            let Some(tint)=mask[(z*CS+x) as usize]else{continue;};
+            let mut w=1;while x+w<CS&&mask[(z*CS+x+w) as usize]==Some(tint){w+=1;}
+            let mut d=1;while z+d<CS&&(0..w).all(|dx|mask[((z+d)*CS+x+dx) as usize]==Some(tint)){d+=1;}
+            for dz in 0..d{for dx in 0..w{mask[((z+dz)*CS+x+dx) as usize]=None;}}
             water_top(buf,pad,x,y,z,w,d,false);
         }}
     }
@@ -1182,7 +1234,8 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         }else{let (u,v)=natural_uv(b,*face,x+pad.origin.x,z+pad.origin.y,(tx,ty));tile_uv(tile,u,v)});
                         let l = if is_water {0.82+0.18*shade} else if b.is_luminous() {1.0} else {shade * aos[k] * sky};
                         // Baked, static depth attenuation for immersed surfaces.
-                        if !is_water && nb.is_water() {
+                        if is_water {let tint=water_vertex_tint(pad,p[0] as i32,y,p[2] as i32);buf.col.push([tint[0]*l,tint[1]*l,tint[2]*l,1.0]);}
+                        else if nb.is_water() {
                             let depth=(pad.sea-y).max(0) as f32;
                             let k=if b.is_luminous(){1.0}else{(1.0-depth*0.023).max(0.48)};
                             buf.col.push([l*k*0.65,l*k*0.86,l*k,1.0]);
@@ -1763,5 +1816,35 @@ mod estuary_tests{
             assert_eq!(b.water_level(),Some(n));assert!(b.is_water()&&!b.is_solid()&&!b.is_placeable()&&!b.is_breakable());
             assert_eq!(Block::from_u8(b as u8),b);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod harbor_tests {
+    use super::*;
+    #[test]
+    fn lodges_are_deterministic_and_do_not_change_expanse() {
+        let seed=20260;let noise=OpenSimplex::new(seed);
+        let (x,z,y,_)=(-32..32).flat_map(|gx|(-32..32).map(move |gz|(gx,gz))).find_map(|(gx,gz)|harbor_site(seed,&noise,gx,gz).filter(|(_,_,_,tower)|!*tower)).expect("frontier lodge");
+        let pos=IVec3::new(x,y,z+2);let c=chunk_of(pos);
+        let new=generate_chunk(seed,c,None,6);let old=generate_chunk(seed,c,None,5);
+        assert_eq!(new,generate_chunk(seed,c,None,6));
+        assert_eq!(new[idx(x.rem_euclid(CS),y,(z+2).rem_euclid(CS))],Block::Workbench);
+        assert_ne!(new,old);
+        let mut edits=HashMap::new();edits.insert(pos,Block::Air);
+        assert_eq!(generate_chunk(seed,c,Some(edits),6)[idx(x.rem_euclid(CS),y,(z+2).rem_euclid(CS))],Block::Air);
+    }
+    #[test]
+    fn source_edge_swimming_matches_sloped_mesh() {
+        let mut world=VoxelWorld::new(11,6);
+        world.chunks.insert(IVec2::ZERO,vec![Block::Air;(CS*CS*EXPANSE_HEIGHT) as usize]);
+        world.set_block(IVec3::new(4,60,4),Block::Water);
+        world.set_block(IVec3::new(5,60,4),Block::Flow7);
+        let pad=Padded::build(&world,IVec2::ZERO);
+        let h=liquid_corner(&pad,5,60,4);
+        assert!(h<0.875);
+        assert!(!world.submerged(Vec3::new(4.99,60.86,4.01)));
+        assert!(world.submerged(Vec3::new(4.99,60.2,4.01)));
     }
 }

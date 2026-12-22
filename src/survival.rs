@@ -57,6 +57,13 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::double(96,3,13,1,97,2),Recipe::double(8,6,82,1,98,1),
         Recipe::double(107,1,13,1,108,1), Recipe::double(109,1,52,1,110,2), Recipe::double(38,3,63,1,111,2),
         Recipe::double(8,2,82,1,112,2), Recipe::double(48,1,46,2,113,2), Recipe::double(16,4,13,1,114,4),Recipe::double(29,4,13,1,115,4),
+        // Harbor: timber and mineral variants can use the same equipment progression.
+        Recipe::single(25,4,83,1),Recipe::single(26,4,83,1),
+        Recipe::single(51,4,83,1),Recipe::single(27,8,84,1),
+        Recipe::double(25,6,82,1,98,1),Recipe::double(26,6,82,1,98,1),
+        Recipe::single(29,4,115,2),Recipe::single(18,2,93,2),
+        Recipe::double(25,2,82,1,112,2),Recipe::double(26,2,82,1,112,2),
+        Recipe::double(7,3,63,1,100,1),
         Recipe::double(52,3,62,1,99,1),Recipe::double(52,5,62,2,100,1),
         Recipe::double(81,5,62,2,101,1),Recipe::double(9,4,13,1,102,4),
 
@@ -163,6 +170,9 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         let x=(camera.translation.x+a.cos()*12.0).floor() as i32;
         let z=(camera.translation.z+a.sin()*12.0).floor() as i32;
         if let Some(y)=ground(&world,x,z) {
+            let cell=IVec3::new(x,y as i32,z);
+            let lit=(-5i32..=5).any(|dx|(-5i32..=5).any(|dz|(-2i32..=3).any(|dy|dx*dx+dy*dy+dz*dz<=25&&world.get(cell+IVec3::new(dx,dy,dz)).is_luminous())));
+            if lit{return;}
             commands.spawn((Transform::from_xyz(x as f32+0.5,y+0.675,z as f32+0.5),
                 Visibility::Inherited,NightCrawler{health:12.0,cooldown:0.0})).with_children(|parent|{
                 for (at,scale) in [(Vec3::new(0.,0.05,0.),Vec3::new(0.65,0.66,0.45)),

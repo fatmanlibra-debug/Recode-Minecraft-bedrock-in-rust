@@ -13,6 +13,8 @@ enum Role {
     Stick(Vec2),
     Look { start: f32, moved: f32, held: bool, last: f32 },
     Jump,
+    Mine {last:f32},
+    Build,
     Down,
     Sprint,
     Ignore,
@@ -64,6 +66,8 @@ pub fn touch_input(
         }else if hotbar.catalog_open {
             crate::hud::bag_click(&layout,p,&mut hotbar);
             Role::Ignore
+        } else if layout.mine.height()>=24.0 && layout.mine.contains(p) {input.break_=true;info!("HARBOR_MINE");Role::Mine{last:now}
+        } else if layout.build.height()>=24.0 && layout.build.contains(p) {input.place=true;info!("HARBOR_BUILD");Role::Build
         } else if layout.action.contains(p) {input.action=true;Role::Ignore
         } else if layout.page.contains(p) { hotbar.catalog_open=true;hotbar.bag_page=0;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
@@ -90,6 +94,7 @@ pub fn touch_input(
         state.roles.insert(t.id(), role);
     }
 
+    if hotbar.catalog_open||hotbar.recipe_book{state.roles.retain(|_,r|matches!(r,Role::Ignore));}
     for t in touches.iter() {
         let Some(role) = state.roles.get_mut(&t.id()) else { continue; };
         match role {
@@ -103,6 +108,8 @@ pub fn touch_input(
                 vis.knob = *origin + v * layout.stick_radius;
             }
             Role::Jump => input.jump = true,
+            Role::Mine{last}=>{if now-*last>=0.25{*last=now;input.break_=true;}},
+            Role::Build=>{},
             Role::Down => input.descend = true,
             Role::Sprint => input.sprint = true,
             Role::Look { start, moved, held, last } => {

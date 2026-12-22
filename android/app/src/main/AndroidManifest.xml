@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
+        <package android:name="com.voxelwild.atelier016" />
         <package android:name="com.voxelwild.estuary015" />
         <package android:name="com.voxelwild.expanse014" />
         <package android:name="com.voxelwild.homestead013" />
@@ -35,7 +36,7 @@
             android:launchMode="standard">
             <meta-data android:name="android.app.lib_name" android:value="bedrock_rust_engine" />
         </activity>
-        <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="portrait" android:theme="@style/LauncherTheme">
+        <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="fullUser" android:theme="@style/LauncherTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

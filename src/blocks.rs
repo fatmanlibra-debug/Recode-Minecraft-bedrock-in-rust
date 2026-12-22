@@ -915,7 +915,6 @@ fn hand_pixel(config:&crate::launch::LaunchConfig,held:Option<Block>,x:usize,y:u
 #[derive(Resource)]
 pub struct Atlas {
     pub image: Handle<Image>,
-    pub hud_pages: Vec<Handle<Image>>,
     pub hands:Vec<Handle<Image>>,
     pub icons:Vec<Handle<Image>>,
     pub empty_hand:Handle<Image>,
@@ -959,8 +958,7 @@ pub fn setup_atlas(
             }
         }
     }
-    // One immutable strip for the initial UI, plus precomputed item images.
-    let hud_pages=vec![images.add(compose_hotbar(&config,[Block::Air;9]))];
+    // Immutable item and hand images are created only once.
     let mut icons=Vec::with_capacity(BLOCK_COUNT);
     let mut hands=Vec::with_capacity(BLOCK_COUNT);
     for id in 0..BLOCK_COUNT{
@@ -1024,8 +1022,8 @@ pub fn setup_atlas(
         unlit: true,
         ..default()
     });
-    // The water mesh has its own repeatable texture and static opaque depth-writing material.
-    // No overlapping transparent passes, wave animation, or per-frame material edits.
+    // The water mesh has one repeatable texture and a static translucent material.
+    // No animated phase or per-frame material edits. Visible faces are mesh-culled.
     let mut water_base=Vec::with_capacity(TILE_PX*TILE_PX*4);
     for y in 0..TILE_PX{for x in 0..TILE_PX{
         water_base.extend_from_slice(&texture_pixel(&config,T_WATER,x as i32,y as i32));
@@ -1053,7 +1051,7 @@ pub fn setup_atlas(
         unlit: true,
         ..default()
     });
-    commands.insert_resource(Atlas { image, hud_pages, hands, icons, empty_hand, solid, water });
+    commands.insert_resource(Atlas { image, hands, icons, empty_hand, solid, water });
 }
 
 
