@@ -3,6 +3,7 @@
 //! IDs and dimensions remain unchanged for existing worlds and imported packs.
 use crate::blocks::*;
 #[path="atelier_tiles.rs"] mod atelier_tiles;
+#[path="deepwater_tiles.rs"] mod deepwater_tiles;
 
 type Rgb=[u8;3];
 fn rgb(p:Rgb)->[u8;4]{[p[0],p[1],p[2],255]}
@@ -178,6 +179,7 @@ fn dune(x:i32,y:i32)->[u8;4]{
     tint([215,194,153],(f*6.0) as i32+grain)
 }
 pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
+    if let Some(p)=deepwater_tiles::pixel(tile,x,y){return p;}
     if let Some(p)=atelier_tiles::pixel(tile,x,y){return p;}
     let s=tile as u32*37+17;
     match tile {
@@ -276,5 +278,5 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
 }
 /// Original stationary, seamless rippled water texture. Low contrast and no temporal phase.
 pub fn water_pixel(x:i32,y:i32)->[u8;4]{
-    atelier_tiles::pixel(T_WATER,x,y).expect("Atelier water tile")
+    deepwater_tiles::pixel(T_WATER,x,y).expect("Deepwater water tile")
 }

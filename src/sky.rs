@@ -161,7 +161,7 @@ pub fn setup_sky(
         commands.spawn((
             Mesh3d(meshes.add(cloud_mesh(sx,sz))),
             MeshMaterial3d(cloud_mat.clone()),
-            Transform::from_xyz(x, if world.generator>=5{164.0}else{68.0}, z),
+            Transform::from_xyz(x, if world.generator>=7{196.0}else if world.generator>=5{164.0}else{68.0}, z),
             Cloud { speed: 0.35 + hash2(i, 5, 7) * 0.45 },
         ));
     }
@@ -205,14 +205,9 @@ pub fn update_sky(
     let mut sky = night_col.lerp(day_col, day);
     sky = sky.lerp(dusk_col, dusk * 0.6);
 
-    let head = IVec3::new(
-        pt.translation.x.floor() as i32,
-        pt.translation.y.floor() as i32,
-        pt.translation.z.floor() as i32,
-    );
-    let surface=!world.get(head+IVec3::Y).is_water();
-    let threshold=if underwater_res.0 {0.925} else {0.825};
-    let underwater = world.get(head).is_water() && (!surface || pt.translation.y.fract() < threshold);
+    // Hysteresis follows actual rendered triangle heights, including flowing edges.
+    let margin=if underwater_res.0{-0.045}else{0.045};
+    let underwater=world.submerged(pt.translation+Vec3::Y*margin);
     let target=if underwater {1.0} else {0.0};
     transition.1 += (target-transition.1)*(1.0-(-dt.min(0.1)*9.0).exp());
     if underwater_res.0 != underwater {
@@ -220,9 +215,11 @@ pub fn update_sky(
         info!("TIDES_ENV submerged={} position={:?}",underwater,pt.translation);
     }
     let end = (dist.0 * 16) as f32;
-    let fog_col = sky.lerp(Vec3::new(0.075,0.30,0.42)*(0.55+0.45*day), transition.1);
     let depth=(world.sea_level() as f32+0.875-pt.translation.y).max(0.0);
-    let underwater_far=(29.0-depth*0.45).max(15.0);
+    let deep=(depth/64.0).clamp(0.0,1.0);
+    let wet=if world.generator>=7{Vec3::new(0.065,0.34,0.52).lerp(Vec3::new(0.025,0.12,0.23),deep)}else{Vec3::new(0.075,0.30,0.42)};
+    let fog_col=sky.lerp(wet*(0.55+0.45*day),transition.1);
+    let underwater_far=if world.generator>=7{(34.0-depth*0.30).max(14.0)}else{(29.0-depth*0.45).max(15.0)};
     // Keep nearby surfaces legible at night; darken farther terrain through fog.
     let dry_start=end*(0.14+0.48*day);
     let start=dry_start+(1.5-dry_start)*transition.1;

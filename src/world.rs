@@ -16,8 +16,10 @@ pub const HEIGHT: i32 = 64;
 pub const SEA: i32 = 22; // legacy editions
 pub const EXPANSE_HEIGHT:i32=192;
 pub const EXPANSE_SEA:i32=58;
-pub const fn height_limit(generator:u8)->i32 {if generator>=5{EXPANSE_HEIGHT}else{HEIGHT}}
-pub const fn sea_level(generator:u8)->i32 {if generator>=5{EXPANSE_SEA}else{SEA}}
+pub const DEEPWATER_HEIGHT:i32=224;
+pub const DEEPWATER_SEA:i32=82;
+pub const fn height_limit(generator:u8)->i32 {if generator>=7{DEEPWATER_HEIGHT}else if generator>=5{EXPANSE_HEIGHT}else{HEIGHT}}
+pub const fn sea_level(generator:u8)->i32 {if generator>=7{DEEPWATER_SEA}else if generator>=5{EXPANSE_SEA}else{SEA}}
 #[cfg(target_os = "android")]
 pub const MAX_RENDER_DIST: i32 = 6;
 #[cfg(not(target_os = "android"))]
@@ -72,9 +74,9 @@ pub fn chunk_of(p: IVec3) -> IVec2 {
 // ---------------------------------------------------------------- terrain
 
 #[derive(Clone, Copy, PartialEq)]
-enum Biome { Plains, Forest, Desert, Ocean, Taiga, Alpine, Wetlands, Badlands, Highlands, Reef, KelpForest, Abyss, PolarSea, SandShelf, Lagoon, IslandCoast, River, Redwood, Steppe }
+enum Biome { Plains, Forest, Desert, Ocean, Taiga, Alpine, Wetlands, Badlands, Highlands, Reef, KelpForest, Abyss, PolarSea, SandShelf, Lagoon, IslandCoast, River, Redwood, Steppe, TwilightShelf, VentField }
 impl Biome {
-    fn name(self)->&'static str {match self {Self::Plains=>"Plains",Self::Forest=>"Birch woodland",Self::Desert=>"Desert",Self::Ocean=>"Ocean",Self::Taiga=>"Pine taiga",Self::Alpine=>"Alpine",Self::Wetlands=>"Wetlands",Self::Badlands=>"Badlands",Self::Highlands=>"Highlands",Self::Reef=>"Sunlit reef",Self::KelpForest=>"Kelp forest",Self::Abyss=>"Deep trench",Self::PolarSea=>"Cold sea",Self::SandShelf=>"Sand shelf",Self::Lagoon=>"Blue lagoon",Self::IslandCoast=>"Island coast",Self::River=>"River valley",Self::Redwood=>"Tall woodland",Self::Steppe=>"Golden steppe"}}
+    fn name(self)->&'static str {match self {Self::Plains=>"Plains",Self::Forest=>"Birch woodland",Self::Desert=>"Desert",Self::Ocean=>"Ocean",Self::Taiga=>"Pine taiga",Self::Alpine=>"Alpine",Self::Wetlands=>"Wetlands",Self::Badlands=>"Badlands",Self::Highlands=>"Highlands",Self::Reef=>"Sunlit reef",Self::KelpForest=>"Kelp forest",Self::Abyss=>"Deep trench",Self::PolarSea=>"Cold sea",Self::SandShelf=>"Sand shelf",Self::Lagoon=>"Blue lagoon",Self::IslandCoast=>"Island coast",Self::River=>"River valley",Self::Redwood=>"Tall woodland",Self::Steppe=>"Golden steppe",Self::TwilightShelf=>"Twilight shelf",Self::VentField=>"Hydrothermal field"}}
 }
 fn continental(noise:&OpenSimplex,x:i32,z:i32)->f64 {
     noise.get([x as f64*0.0021+83.0,z as f64*0.0021-97.0])
@@ -157,6 +159,14 @@ fn expanse_cave(n:&OpenSimplex,x:i32,y:i32,z:i32,h:i32)->bool{
         ||(h>EXPANSE_SEA+5&&y>=h-5&&a.abs()<0.05&&b.abs()<0.07)
 }
 fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
+    if generator>=7{
+        let old=expanse_height(noise,x,z) as f64;
+        let (c,_,_)=expanse_fields(noise,x,z);
+        let smooth=|t:f64|{let t=t.clamp(0.,1.);t*t*(3.-2.*t)};
+        let weight=smooth((EXPANSE_SEA as f64-old-5.)/20.)*smooth((-c+0.12)/0.32);
+        let trench=noise.get([x as f64*0.008-61.,z as f64*0.008+24.]);
+        return (old+24.-weight*(30.+trench*18.)).round().clamp(3.,(DEEPWATER_HEIGHT-16) as f64) as i32;
+    }
     if generator>=5{return expanse_height(noise,x,z);}
     if generator==0 {return column_height(noise,x,z);}
     let c=continental(noise,x,z);
@@ -185,6 +195,14 @@ fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
     (h+ocean_detail+island).round().clamp(4.0,(HEIGHT-10) as f64) as i32
 }
 fn world_biome(noise:&OpenSimplex,x:i32,z:i32,h:i32,generator:u8)->Biome {
+    if generator>=7{
+        let depth=DEEPWATER_SEA-h;
+        if depth>=42{
+            let habitat=noise.get([x as f64*0.015-163.,z as f64*0.015+209.]);
+            return if habitat>0.16{Biome::VentField}else if depth>=64{Biome::Abyss}else{Biome::TwilightShelf};
+        }
+        return expanse_biome(noise,x,z,h-24);
+    }
     if generator>=5{return expanse_biome(noise,x,z,h);}
     if generator>=2 && h<SEA {
         let temp=noise.get([x as f64*0.0032+300.0,z as f64*0.0032+300.0]);
@@ -270,7 +288,7 @@ pub fn generate_chunk(
                     else if generator>0 && biome==Biome::Wetlands && h>sea {Block::Moss}
                     else if sandy {
                         if generator>0 && h<sea-4 && hash2(wx,wz,921)>0.52 {Block::Gravel} else {Block::Sand}
-                    } else if h >= (if generator>=5{112}else{46}) {
+                    } else if h >= (if generator>=7{136}else if generator>=5{112}else{46}) {
                         Block::Snow
                     } else {
                         Block::Grass
@@ -318,6 +336,8 @@ pub fn generate_chunk(
                         Biome::Lagoon=>if hash2(wx,wz,1200)>0.86 {Block::ShellTile}else{Block::Sand},
                         Biome::Reef=>if hash2(wx,wz,1200)>0.88 {Block::BarnacleStone}else if hash2(wx,wz,1200)>0.34 {Block::ReefStone}else{Block::Sand},
                         Biome::KelpForest=>if hash2(wx,wz,1201)>0.65 {Block::ReefStone}else{Block::Gravel},
+                        Biome::VentField=>if hash2(wx,wz,1202)>0.8{Block::TideCrystal}else{Block::Basalt},
+                        Biome::TwilightShelf=>if hash2(wx,wz,1202)>0.55{Block::ReefStone}else{Block::Slate},
                         Biome::Abyss=>if hash2(wx,wz,1202)>0.93 {Block::TideCrystal}else{Block::Basalt},
                         Biome::PolarSea=>if hash2(wx,wz,1203)>0.56 {Block::Saltstone}else{Block::Gravel},
                         _=>Block::Sand,
@@ -330,6 +350,11 @@ pub fn generate_chunk(
             if generator>=2 && h<sea-1 {
                 let habitat=hash2(wx,wz,1210);
                 let plant=match biome {
+                    Biome::VentField if habitat>0.87=>Some(Block::VentStone),
+                    Biome::VentField if habitat<0.08=>Some(Block::SeaLamp),
+                    Biome::TwilightShelf if habitat<0.08=>Some(Block::IndigoCoral),
+                    Biome::TwilightShelf if habitat>0.9=>Some(Block::BarnacleStone),
+                    Biome::VentField|Biome::TwilightShelf=>None,
                     Biome::Abyss if generator>=3 && habitat>0.955 && habitat<0.985=>Some(Block::Sinkwell),
                     Biome::KelpForest | Biome::SandShelf if generator>=3 && habitat>0.91 && habitat<0.94=>Some(Block::VentStone),
                     Biome::Reef if habitat>0.92 && habitat<0.948=>Some(Block::WetSponge),
@@ -343,7 +368,7 @@ pub fn generate_chunk(
                     _=>None,
                 };
                 if let Some(plant)=plant {
-                    let height=if plant==Block::Kelp {2+(hash2(wx,wz,1212)*if generator>=5{12.0}else{5.0}) as i32}else{1};
+                    let height=if plant==Block::Kelp {2+(hash2(wx,wz,1212)*if generator>=5{12.0}else{5.0}) as i32}else if generator>=7&&plant==Block::VentStone{1+(hash2(wx,wz,1212)*3.0) as i32}else if generator>=7&&matches!(plant,Block::AmberCoral|Block::RoseCoral|Block::IndigoCoral){1+(hash2(wx,wz,1212)*2.0) as i32}else{1};
                     for y in h+1..=(h+height).min(sea-1) {blocks[idx(x,y,z)]=plant;}
                 }
             }
@@ -390,7 +415,7 @@ pub fn generate_chunk(
     }
     if generator>=2 { marine_structures(seed,&noise,c,&mut blocks,generator); }
     if generator>=4 {shore_ruins(seed,&noise,c,&mut blocks,generator);}
-    if generator>=6 {harbor_lodges(seed,&noise,c,&mut blocks);}
+    if generator>=6 {harbor_lodges(seed,&noise,c,&mut blocks,generator);}
     if let Some(edits) = edits {
         for (p, b) in edits {
             let lx = p.x.rem_euclid(CS);
@@ -427,18 +452,31 @@ fn marine_structures(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block],gen
             let Some(site)=marine_site(seed,noise,gx,gz,generator) else {continue;};
             let (ax,az,y,wreck)=site;
             let cache=cache_cell(site);
+            let station=generator>=7&&sea_level(generator)-y>=38;
             for z in 0..CS {for x in 0..CS {
                 let dx=ox+x-ax;let dz=oz+z-az;
                 if dx.abs()>5||dz.abs()>3 {continue;}
                 let ground=world_height(noise,ox+x,oz+z,generator);
                 // Broken hull or old tidal observatory: a foundation with gaps and recoverable materials.
-                let floor=if wreck {dx.abs()<=4 && dz.abs()<=2 && dx.abs()+dz.abs()<7} else {dx.abs()<=4 && dz.abs()<=3};
+                let floor=if station {dx.abs()<=4&&dz.abs()<=3}else if wreck {dx.abs()<=4 && dz.abs()<=2 && dx.abs()+dz.abs()<7} else {dx.abs()<=4 && dz.abs()<=3};
                 if !floor {continue;}
-                let base=if wreck {Block::Driftwood}else{Block::ReefBrick};
+                let base=if station{Block::PressureBrick}else if wreck {Block::Driftwood}else{Block::ReefBrick};
                 for yy in (ground+1).min(y)..=y {
                     if yy>ground && yy>0 {blocks[idx(x,yy,z)]=base;}
                 }
-                if wreck {
+                if station {
+                    // Open flooded habitat with a reusable oxygen bell, illuminated pillars,
+                    // and the same salvage-cache coordinate tracked by the sounding compass.
+                    for yy in y+1..=y+4 {blocks[idx(x,yy,z)]=Block::Water;}
+                    if dx.abs()==4&&dz.abs()==3{
+                        for yy in y+1..=y+4{blocks[idx(x,yy,z)]=Block::PressureBrick;}
+                        blocks[idx(x,y+5,z)]=Block::SeaLamp;
+                    }
+                    if dx.abs()<=3&&dz.abs()<=2&&(dx.abs()==3||dz.abs()==2){blocks[idx(x,y+4,z)]=Block::PressureBrick;}
+                    if dx==0&&dz==1{blocks[idx(x,y+1,z)]=Block::AirBell;}
+                    if dx==0&&dz==-2{blocks[idx(x,y+1,z)]=Block::SeaLamp;}
+                    if dx==2&&dz==1{blocks[idx(x,y+1,z)]=Block::TideCrystal;}
+                }else if wreck {
                     if dz.abs()==2 && dx.abs()<4 && hash2(ox+x,oz+z,seed^12024)>0.25 {blocks[idx(x,y+1,z)]=Block::Driftwood;}
                     if dx==0 && dz==0 {for yy in y+1..=y+3 {blocks[idx(x,yy,z)]=Block::Driftwood;}}
                     if dx==-2 && dz==0 {blocks[idx(x,y+1,z)]=Block::Shell;}
@@ -486,24 +524,27 @@ fn shore_ruins(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block],generator
 /// Original frontier lodges and wayposts. Large deterministic grid prevents overlap
 /// and every intersecting chunk reconstructs the same piece independently.
 fn harbor_site(seed:u32,noise:&OpenSimplex,gx:i32,gz:i32)->Option<(i32,i32,i32,bool)> {
+    lodge_site(seed,noise,gx,gz,6)
+}
+fn lodge_site(seed:u32,noise:&OpenSimplex,gx:i32,gz:i32,generator:u8)->Option<(i32,i32,i32,bool)> {
     let ax=gx*56+10+(hash2(gx,gz,seed^8711)*36.) as i32;
     let az=gz*56+10+(hash2(gx,gz,seed^8712)*36.) as i32;
-    let y=world_height(noise,ax,az,6)+1;
-    if !(EXPANSE_SEA+8..EXPANSE_HEIGHT-12).contains(&y){return None;}
+    let y=world_height(noise,ax,az,generator)+1;
+    if !(sea_level(generator)+8..height_limit(generator)-12).contains(&y){return None;}
     for dz in -4..=4 {for dx in -4..=4 {
-        if (world_height(noise,ax+dx,az+dz,6)+1-y).abs()>2{return None;}
+        if (world_height(noise,ax+dx,az+dz,generator)+1-y).abs()>2{return None;}
     }}
     Some((ax,az,y,hash2(gx,gz,seed^8713)>0.68))
 }
-fn harbor_lodges(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block]){
+fn harbor_lodges(seed:u32,noise:&OpenSimplex,c:IVec2,blocks:&mut [Block],generator:u8){
     let (ox,oz)=(c.x*CS,c.y*CS);
     for gz in (oz-4).div_euclid(56)..=(oz+CS+4).div_euclid(56){for gx in (ox-4).div_euclid(56)..=(ox+CS+4).div_euclid(56){
-        let Some((ax,az,y,tower))=harbor_site(seed,noise,gx,gz)else{continue;};
+        let Some((ax,az,y,tower))=lodge_site(seed,noise,gx,gz,generator)else{continue;};
         for z in 0..CS {for x in 0..CS {
             let dx=x+ox-ax;let dz=z+oz-az;
             if dx.abs()>3||dz.abs()>3{continue;}
             // Fill the foundation down to the local column before clearing headroom.
-            let ground=world_height(noise,x+ox,z+oz,6);
+            let ground=world_height(noise,x+ox,z+oz,generator);
             for fy in ground.min(y-1)..y {blocks[idx(x,fy,z)]=Block::StoneBricks;}
             for dy in 0..=8{blocks[idx(x,y+dy,z)]=Block::Air;}
             let edge=dx.abs()==3||dz.abs()==3;
@@ -768,6 +809,20 @@ impl VoxelWorld {
         if self.generator>=5 && !self.get(p).is_aquatic_plant(){return Block::Air;}
         if self.get(p).is_aquatic_plant() || [IVec3::Y,IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z].iter().any(|d|self.get(p+*d).is_water()) {Block::Water}else{Block::Air}
     }
+    pub fn find_deep_start(&self)->Option<Vec3>{
+        if self.generator<7{return None;}
+        let origin=self.find_spawn().floor().as_ivec3();
+        for r in (0i32..=1024).step_by(16){
+            for dz in (-r..=r).step_by(16){for dx in (-r..=r).step_by(16){
+                if dx.abs()!=r&&dz.abs()!=r{continue;}
+                let (x,z)=(origin.x+dx,origin.z+dz);
+                if self.column_height(x,z)<=self.sea_level()-54{
+                    return Some(Vec3::new(x as f32+0.5,self.sea_level() as f32-32.0,z as f32+0.5));
+                }
+            }}
+        }
+        None
+    }
     pub fn find_reef_start(&self)->Option<Vec3> {
         if self.generator<2{return None;}
         // Find a shallow reef or kelp habitat close to the already selected coastal spawn.
@@ -1006,13 +1061,14 @@ fn natural_uv(b:Block,face:Face,x:i32,z:i32,uv:(f32,f32))->(f32,f32){
 }
 /// Vertex depth tint shares the same four neighbouring columns at every chunk seam.
 fn water_vertex_tint(pad:&Padded,x:i32,y:i32,z:i32)->[f32;4]{
+    let max_depth=if pad.sea>=DEEPWATER_SEA{36}else{12};
     let mut depth=0.;
     for dz in -1..=0 {for dx in -1..=0 {
         let px=(x+dx+PAD) as usize;let pz=(z+dz+PAD) as usize;
         let ground=pad.top[pz*PX+px];
-        depth+=(y-ground).clamp(0,12) as f32*0.25;
+        depth+=(y-ground).clamp(0,max_depth) as f32*0.25;
     }}
-    let shallow=(1.0-depth/12.0).clamp(0.0,1.0);
+    let shallow=(1.0-depth/max_depth as f32).clamp(0.0,1.0);
     // Underlying texture is teal-blue. Deep water darkens red/green while
     // the shore retains its brighter hue; no changing texture phase.
     [0.51+0.49*shallow,0.71+0.29*shallow,0.90+0.10*shallow,1.0]
@@ -1237,7 +1293,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                         if is_water {let tint=water_vertex_tint(pad,p[0] as i32,y,p[2] as i32);buf.col.push([tint[0]*l,tint[1]*l,tint[2]*l,1.0]);}
                         else if nb.is_water() {
                             let depth=(pad.sea-y).max(0) as f32;
-                            let k=if b.is_luminous(){1.0}else{(1.0-depth*0.023).max(0.48)};
+                            let k=if b.is_luminous(){1.0}else{if pad.sea>=DEEPWATER_SEA{(1.0-depth*0.014).max(0.32)}else{(1.0-depth*0.023).max(0.48)}};
                             buf.col.push([l*k*0.65,l*k*0.86,l*k,1.0]);
                         }else{
                             // Small, deterministic shade variation breaks tiled repetition.
@@ -1846,5 +1902,41 @@ mod harbor_tests {
         assert!(h<0.875);
         assert!(!world.submerged(Vec3::new(4.99,60.86,4.01)));
         assert!(world.submerged(Vec3::new(4.99,60.2,4.01)));
+    }
+}
+
+#[cfg(test)]
+mod deepwater_tests {
+    use super::*;
+    #[test]
+    fn deep_ocean_has_depth_and_preserves_coasts(){
+        let n=OpenSimplex::new(20260);
+        let mut deep=0;let mut coast=0;
+        for z in (-1600..=1600).step_by(32){for x in (-1600..=1600).step_by(32){
+            let old=world_height(&n,x,z,6);let h=world_height(&n,x,z,7);
+            assert!((3..=208).contains(&h));
+            if old>=EXPANSE_SEA{assert_eq!(h,old+24);coast+=1;}
+            if DEEPWATER_SEA-h>=64{deep+=1;}
+        }}
+        assert!(deep>0&&coast>0);
+        assert_eq!(height_limit(6),192);assert_eq!(sea_level(6),58);
+        assert_eq!(height_limit(7),224);assert_eq!(sea_level(7),82);
+    }
+    #[test]
+    fn underwater_station_contains_oxygen_and_compass_cache(){
+        let seed=20260;let n=OpenSimplex::new(seed);
+        let site=(-24..=24).flat_map(|x|(-24..=24).map(move|z|(x,z)))
+            .find_map(|(x,z)|marine_site(seed,&n,x,z,7).filter(|&(_,_,y,_)|DEEPWATER_SEA-y>=38))
+            .expect("deep station");
+        let (x,z,y,_)=site;
+        let mut w=VoxelWorld::new(seed,7);
+        let bell=IVec3::new(x,y+1,z+1);let cache=cache_cell(site);
+        w.ensure_chunk(chunk_of(bell));w.ensure_chunk(chunk_of(cache));
+        assert_eq!(w.get(bell),Block::AirBell);assert_eq!(w.get(cache),Block::SalvageCache);
+        let c=chunk_of(bell);let a=generate_chunk(seed,c,None,7);
+        assert_eq!(a.len(),(CS*CS*DEEPWATER_HEIGHT) as usize);
+        assert_eq!(a,generate_chunk(seed,c,None,7));
+        let dive=w.find_deep_start().expect("deep water near coast");
+        assert_eq!(DEEPWATER_SEA as f32-dive.y,32.0);
     }
 }

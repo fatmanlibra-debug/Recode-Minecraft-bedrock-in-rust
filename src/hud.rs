@@ -101,12 +101,14 @@ impl Layout {
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
-    BookPanel,BookTitle,BookRow(usize),BookNav(usize),
+    BookPanel,BookTitle,BookRow(usize),BookNav(usize),BookRowBack(usize),BookNavBack(usize),
     CatalogPanel,
     CatalogTitle,
     CatalogCell(usize),
     CatalogCount(usize),
     CatalogNav(usize),
+    CatalogNavBack(usize),
+    HotbarBack,
     HotbarSlot(usize),
     ViewModel,
     NightShade,
@@ -149,8 +151,8 @@ fn button(commands: &mut Commands, part: HudPart, label: &str) {
                 border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.10,0.14,0.13,0.91)),
-            BorderColor(Color::srgb(0.60,0.67,0.61)),
+            BackgroundColor(Color::srgba(0.10,0.15,0.20,0.94)),
+            BorderColor(Color::srgb(0.36,0.47,0.56)),
             BorderRadius::all(Val::Px(5.0)),
             GlobalZIndex(15),
             part,
@@ -195,13 +197,16 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         BackgroundColor(Color::NONE),GlobalZIndex(-10),HudPart::NightShade));
     commands.spawn((Node{position_type:PositionType::Absolute,..default()},
         ImageNode::new(atlas.empty_hand.clone()),GlobalZIndex(8),HudPart::ViewModel));
+    commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
+        BackgroundColor(Color::srgb(0.075,0.11,0.15)),BorderColor(Color::srgb(0.29,0.38,0.46)),
+        BorderRadius::all(Val::Px(5.0)),GlobalZIndex(19),HudPart::HotbarBack));
     for i in 0..9 {
         commands.spawn((Node{position_type:PositionType::Absolute,..default()},
             ImageNode::new(atlas.icons[0].clone()),GlobalZIndex(20),HudPart::HotbarSlot(i)));
     }
     commands.spawn((
         Node {position_type:PositionType::Absolute,border:UiRect::all(Val::Px(2.0)),..default()},
-        BorderColor(Color::srgb(0.98,0.88,0.65)),
+        BorderColor(Color::srgb(0.94,0.73,0.39)),
         BackgroundColor(Color::NONE),
         GlobalZIndex(21),
         HudPart::HotbarSelection,
@@ -209,7 +214,7 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     for i in 0..9 { text_node(&mut commands,HudPart::Count(i),11.0,""); }
     // Field inventory: selectable item grid and a persistent nine-slot toolbar.
     commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
-        BackgroundColor(Color::srgb(0.11,0.15,0.13)),BorderColor(Color::srgb(0.60,0.65,0.50)),
+        BackgroundColor(Color::srgb(0.10,0.14,0.19)),BorderColor(Color::srgb(0.31,0.42,0.52)),
         BorderRadius::all(Val::Px(4.0)),GlobalZIndex(45),Visibility::Hidden,HudPart::CatalogPanel));
     for (part,size) in std::iter::once((HudPart::CatalogTitle,13.0))
         .chain((0..27).map(|i|(HudPart::CatalogCount(i),10.0)))
@@ -221,8 +226,16 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     for i in 0..27{commands.spawn((Node{position_type:PositionType::Absolute,..default()},
          ImageNode::new(atlas.icons[0].clone()),GlobalZIndex(47),Visibility::Hidden,HudPart::CatalogCell(i)));}
     commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
-        BackgroundColor(Color::srgb(0.065,0.12,0.14)),BorderColor(Color::srgb(0.45,0.65,0.58)),
+        BackgroundColor(Color::srgb(0.10,0.14,0.19)),BorderColor(Color::srgb(0.31,0.42,0.52)),
         BorderRadius::all(Val::Px(8.0)),GlobalZIndex(60),Visibility::Hidden,HudPart::BookPanel));
+    // Fixed, reusable cards behind recipe rows and navigation, without changing hit geometry.
+    for (part,z) in (0..4).map(|i|(HudPart::CatalogNavBack(i),48))
+        .chain((0..6).map(|i|(HudPart::BookRowBack(i),61)))
+        .chain((0..3).map(|i|(HudPart::BookNavBack(i),61))){
+        commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
+            BackgroundColor(Color::srgb(0.16,0.23,0.30)),BorderColor(Color::srgb(0.32,0.41,0.50)),
+            BorderRadius::all(Val::Px(4.0)),GlobalZIndex(z),Visibility::Hidden,part));
+    }
     // Fixed, reusable nodes: no per-frame texture or mesh allocation.
     for (part,size) in std::iter::once((HudPart::BookTitle,14.0)).chain((0..6).map(|i|(HudPart::BookRow(i),12.0))).chain((0..3).map(|i|(HudPart::BookNav(i),13.0))){
         commands.spawn((Text::new(""),TextFont{font_size:size,..default()},TextColor(Color::WHITE),
@@ -239,8 +252,8 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     // Three small, labeled vital meters. Their backgrounds stay persistent; only
     // their fill widths change as health, hunger or oxygen changes.
     for i in 0..3 {
-        for (part,z,col) in [(HudPart::VitalBack(i),22,Color::srgb(0.13,0.17,0.16)),
-                             (HudPart::VitalFill(i),23,[Color::srgb(0.68,0.25,0.26),Color::srgb(0.69,0.47,0.21),Color::srgb(0.23,0.52,0.72)][i])] {
+        for (part,z,col) in [(HudPart::VitalBack(i),22,Color::srgb(0.13,0.19,0.25)),
+                             (HudPart::VitalFill(i),23,[Color::srgb(0.82,0.35,0.34),Color::srgb(0.78,0.55,0.26),Color::srgb(0.22,0.58,0.76)][i])] {
             commands.spawn((Node{position_type:PositionType::Absolute,..default()},BackgroundColor(col),GlobalZIndex(z),part));
         }
         text_node(&mut commands,HudPart::VitalText(i),11.0,"");
@@ -368,22 +381,22 @@ pub fn update_hud(
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
-            HudPart::BookPanel|HudPart::BookTitle|HudPart::BookRow(_)|HudPart::BookNav(_)=>{
+            HudPart::BookPanel|HudPart::BookTitle|HudPart::BookRow(_)|HudPart::BookNav(_)|HudPart::BookRowBack(_)|HudPart::BookNavBack(_)=>{
                 let rect=match *part{
                     HudPart::BookPanel=>layout.book,
                     HudPart::BookTitle=>Rect::new(layout.book.min.x+4.,layout.book.min.y+4.,layout.book.max.x-4.,layout.book.min.y+26.),
-                    HudPart::BookRow(i)=>layout.book_rows[i],
-                    HudPart::BookNav(i)=>layout.book_nav[i],_=>unreachable!()
+                    HudPart::BookRow(i)|HudPart::BookRowBack(i)=>layout.book_rows[i],
+                    HudPart::BookNav(i)|HudPart::BookNavBack(i)=>layout.book_nav[i],_=>unreachable!()
                 };place(&mut node,rect);
                 if let Some(mut v)=vis{let want=if hotbar.recipe_book{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
             }
-            HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogCell(_)|HudPart::CatalogCount(_)|HudPart::CatalogNav(_)=>{
+            HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogCell(_)|HudPart::CatalogCount(_)|HudPart::CatalogNav(_)|HudPart::CatalogNavBack(_)=>{
                 let rect=match *part{
                     HudPart::CatalogPanel=>layout.catalog,
                     HudPart::CatalogTitle=>Rect::new(layout.catalog.min.x+4.,layout.catalog.min.y+6.,layout.catalog.max.x-4.,layout.catalog.min.y+28.),
                     HudPart::CatalogCell(i)=>layout.catalog_cells[i],
                     HudPart::CatalogCount(i)=>{let r=layout.catalog_cells[i];Rect::new(r.min.x,r.max.y-12.,r.max.x,r.max.y)},
-                    HudPart::CatalogNav(i)=>layout.catalog_nav[i],_=>unreachable!()
+                    HudPart::CatalogNav(i)|HudPart::CatalogNavBack(i)=>layout.catalog_nav[i],_=>unreachable!()
                 };place(&mut node,rect);
                 if let Some(mut v)=vis{let wanted=if hotbar.catalog_open{Visibility::Inherited}else{Visibility::Hidden};if *v!=wanted{*v=wanted;}}
             }
@@ -394,6 +407,7 @@ pub fn update_hud(
             }
             HudPart::CrossShadowH=>place(&mut node,Rect::new(w/2.0-10.0,h/2.0-2.0,w/2.0+10.0,h/2.0+2.0)),
             HudPart::CrossShadowV=>place(&mut node,Rect::new(w/2.0-2.0,h/2.0-10.0,w/2.0+2.0,h/2.0+10.0)),
+            HudPart::HotbarBack=>{let a=layout.slots[0];let b=layout.slots[8];place(&mut node,Rect::new(a.min.x-3.,a.min.y-3.,b.max.x+3.,b.max.y+3.));},
             HudPart::HotbarSlot(i)=>place(&mut node,layout.slots[i]),
             HudPart::HotbarSelection=>place(&mut node,layout.slots[hotbar.selected.min(8)]),
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x+r.width()*0.35,r.max.y-12.0,r.max.x,r.max.y)); }

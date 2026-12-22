@@ -49,7 +49,7 @@ pub struct SaveProtection(pub bool);
 
 fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
-    if d.generator>6 {return Err("World requires a newer terrain generator".into());}
+    if d.generator>7 {return Err("World requires a newer terrain generator".into());}
     if d.edits.iter().any(|(p,id)|*id as usize>=crate::blocks::WORLD_BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
     if d.hotbar_slots.is_some_and(|ids|ids.iter().any(|&id|id as usize>=BLOCK_COUNT)){return Err("Unsupported hotbar item".into());}
     let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
@@ -102,7 +102,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     commands.insert_resource(SaveProtection(protected));
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     // Old RON saves omit generator and therefore always regenerate legacy terrain.
-    let generator=save.as_ref().map(|s|s.generator.min(6)).unwrap_or(config.generator);
+    let generator=save.as_ref().map(|s|s.generator.min(7)).unwrap_or(config.generator);
     info!("EXPANSE_WORLD generator={} height={} sea={}",generator,crate::world::height_limit(generator),crate::world::sea_level(generator));
     let mut world = VoxelWorld::new(seed,generator);
     if let Some(ref s)=save {
@@ -150,7 +150,17 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     } else {
         let mut inventory=[0;BLOCK_COUNT];
         let mut start=spawn;
-        if config.expedition && generator>=2 {
+        if config.deep_dive && generator>=7{
+            if let Some(dive)=world.find_deep_start(){
+                let cell=dive.floor().as_ivec3();
+                world.ensure_chunk(crate::world::chunk_of(cell));
+                if world.get(cell).is_water()&&world.get(cell+IVec3::Y).is_water()&&world.get(cell+IVec3::Y*2).is_water(){
+                    start=dive;inventory[Block::DiveMask as usize]=1;inventory[Block::DiveFins as usize]=1;
+                    inventory[Block::DriedFish as usize]=4;inventory[Block::SoundingCompass as usize]=1;
+                    info!("DEEPWATER_EXPEDITION depth={}",world.sea_level() as f32-dive.y);
+                }
+            }
+        }else if config.expedition && generator>=2 {
             if let Some(reef)=world.find_reef_start(){
                 'search: for dz in -3i32..=3 {for dx in -3i32..=3 {
                     let candidate=reef+Vec3::new(dx as f32,0.0,dz as f32);

@@ -862,9 +862,9 @@ fn cube_pixel(config:&crate::launch::LaunchConfig,b:Block,fx:f32,fy:f32)->Option
 }
 fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4]{
     let n=HUD_TILE;
-    if x==0||y==0||x==n-1||y==n-1{return [105,117,112,255]}
-    if x==1||y==1||x==n-2||y==n-2{return [37,47,44,255]}
-    let bg=[46,53,47,255];
+    if x==0||y==0||x==n-1||y==n-1{return [91,108,124,255]}
+    if x==1||y==1||x==n-2||y==n-2{return [23,33,43,255]}
+    let bg=[41,53,65,255];
     if b==Block::Air{return bg;}
     if b.is_item() {
         if (7..33).contains(&x)&&(6..32).contains(&y){
