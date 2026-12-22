@@ -269,6 +269,38 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
         T_CROP_RIPE=>foliage(x,y,s,[139,102,44],[197,162,68],[236,208,119]),
         T_POLISHED_SHELL=>patterned(x,y,[206,204,185],s,0),
         T_RAW_GAME|T_ROAST|T_HIDE|T_BANDAGE|T_BERRY_PRESERVE|T_HOE|T_SEED_POUCH|T_GRAIN|T_FLATBREAD|T_REED_VEST|T_IRON_VEST|T_BOUGH|T_STONE_PICK|T_IRON_PICK|T_HATCHET|T_CUTLASS|T_IRON_INGOT|T_COPPER_INGOT|T_KELP_CAKE|T_DIVE_MASK|T_FISH|T_DRIED_FISH|T_RAFT|T_FISHING_ROD|T_PEARL|T_SEA_SALT|T_REEF_SPEAR|T_WATER_JAR|T_FISH_JAR|T_SOUNDING_COMPASS|T_DIVE_FINS=>icon(tile,x,y),
+        T_EMBERSTONE=>ore(x,y,[74,34,27],[238,118,40],s),
+        T_CINDERBRICK=>masonry(x,y,[58,45,42],[30,26,26],8,4,s),
+        T_SOOT=>stone(x,y,s,[30,30,33]),
+        T_CHARCOAL=>patterned(x,y,[40,38,38],s,1),
+        T_FORGE_LAMP=>hardware(x,y,[64,31,22],[255,133,46],s),
+        T_ASH=>stone(x,y,s,[168,166,160]),
+        T_SLAGGLASS=>ore(x,y,[41,51,61],[110,190,210],s),
+        T_KILNCLAY=>patterned(x,y,[189,122,82],s,0),
+        T_EMBER_CRYSTAL=>ore(x,y,[78,58,64],[242,114,51],s),
+        T_CEDAR_LOG_SIDE=>bark(x,y,s,[115,61,46],[70,36,28],[150,90,66]),
+        T_CEDAR_LOG_TOP=>rings(x,y,[158,97,71],[84,48,36],[180,118,88]),
+        T_CEDAR_PLANKS=>slats(x,y,[158,92,69],s),
+        T_THATCH=>patterned(x,y,[199,168,87],s,1),
+        T_WATTLE=>masonry(x,y,[138,105,69],[77,58,38],4,4,s),
+        T_HEDGE=>foliage(x,y,s,[30,75,34],[48,102,46],[76,133,62]),
+        T_BLOSSOM_HEDGE=>foliage(x,y,s,[40,90,46],[199,126,148],[240,160,184]),
+        T_FLAGSTONE=>masonry(x,y,[132,132,128],[84,84,80],8,8,s),
+        T_RUSHMAT=>slats(x,y,[158,148,77],s),
+        T_PEAT=>patterned(x,y,[56,38,26],s,1),
+        T_INDIGO_TILE=>masonry(x,y,[56,69,158],[34,42,98],8,8,s),
+        T_SAFFRON_TILE=>masonry(x,y,[237,178,46],[150,110,28],8,8,s),
+        T_VERDANT_TILE=>masonry(x,y,[56,140,87],[34,88,54],8,8,s),
+        T_CRIMSON_TILE=>masonry(x,y,[166,41,51],[102,25,31],8,8,s),
+        T_IVORY_TILE=>masonry(x,y,[235,227,204],[160,153,138],8,8,s),
+        T_MOSAIC=>{
+            let cell=h(x/4,y/4,530);
+            let b=if cell<0.25{[56,69,158]}else if cell<0.5{[237,178,46]}else if cell<0.75{[56,140,87]}else{[166,41,51]};
+            if x%4==0||y%4==0{tint(b,-40)}else{tint(b,(h(x,y,531)*10.0) as i32-5)}
+        }
+        T_BRASS=>hardware(x,y,[181,143,52],[240,208,110],s),
+        T_PEWTER=>hardware(x,y,[140,145,155],[200,205,215],s),
+        T_BEACON=>hardware(x,y,[196,222,235],[255,255,255],s),
         _=>rgb([72,81,84]),
     }
 }

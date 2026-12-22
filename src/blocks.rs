@@ -122,10 +122,38 @@ pub const T_TRAIL_MARKER:usize=113;
 pub const T_BEACON_STONE:usize=114;
 pub const T_SILT_BRICK:usize=115;
 pub const T_BASALT_TILE:usize=116;
-pub const TILE_COUNT: usize = 117;
-pub const BLOCK_COUNT: usize = 116; // selectable item ID range; water states are world-only
-pub const WORLD_BLOCK_COUNT:usize=124;
-pub const PAGE_COUNT: usize = 12;
+pub const T_EMBERSTONE: usize = 117;
+pub const T_CINDERBRICK: usize = 118;
+pub const T_SOOT: usize = 119;
+pub const T_CHARCOAL: usize = 120;
+pub const T_FORGE_LAMP: usize = 121;
+pub const T_ASH: usize = 122;
+pub const T_SLAGGLASS: usize = 123;
+pub const T_KILNCLAY: usize = 124;
+pub const T_EMBER_CRYSTAL: usize = 125;
+pub const T_CEDAR_LOG_SIDE: usize = 126;
+pub const T_CEDAR_LOG_TOP: usize = 127;
+pub const T_CEDAR_PLANKS: usize = 128;
+pub const T_THATCH: usize = 129;
+pub const T_WATTLE: usize = 130;
+pub const T_HEDGE: usize = 131;
+pub const T_BLOSSOM_HEDGE: usize = 132;
+pub const T_FLAGSTONE: usize = 133;
+pub const T_RUSHMAT: usize = 134;
+pub const T_PEAT: usize = 135;
+pub const T_INDIGO_TILE: usize = 136;
+pub const T_SAFFRON_TILE: usize = 137;
+pub const T_VERDANT_TILE: usize = 138;
+pub const T_CRIMSON_TILE: usize = 139;
+pub const T_IVORY_TILE: usize = 140;
+pub const T_MOSAIC: usize = 141;
+pub const T_BRASS: usize = 142;
+pub const T_PEWTER: usize = 143;
+pub const T_BEACON: usize = 144;
+pub const TILE_COUNT: usize = 145;
+pub const BLOCK_COUNT: usize = 151; // ids 116..=123 are world-only water states and are never selectable
+pub const WORLD_BLOCK_COUNT:usize=151;
+pub const PAGE_COUNT: usize = 15;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -262,6 +290,33 @@ pub enum Block {
     SiltBrick=114,
     BasaltTile=115,
     Flow1=116,Flow2=117,Flow3=118,Flow4=119,Flow5=120,Flow6=121,Flow7=122,FallingWater=123,
+    Emberstone = 124,
+    Cinderbrick = 125,
+    Soot = 126,
+    Charcoal = 127,
+    ForgeLamp = 128,
+    Ash = 129,
+    Slagglass = 130,
+    Kilnclay = 131,
+    EmberCrystal = 132,
+    CedarLog = 133,
+    CedarPlanks = 134,
+    Thatch = 135,
+    Wattle = 136,
+    Hedge = 137,
+    BlossomHedge = 138,
+    Flagstone = 139,
+    Rushmat = 140,
+    Peat = 141,
+    IndigoTile = 142,
+    SaffronTile = 143,
+    VerdantTile = 144,
+    CrimsonTile = 145,
+    IvoryTile = 146,
+    Mosaic = 147,
+    Brass = 148,
+    Pewter = 149,
+    Beacon = 150,
 
 
 
@@ -383,6 +438,33 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::BeaconStone,
     Block::SiltBrick,
     Block::BasaltTile,
+    Block::Emberstone,
+    Block::Cinderbrick,
+    Block::Soot,
+    Block::Charcoal,
+    Block::ForgeLamp,
+    Block::Ash,
+    Block::Slagglass,
+    Block::Kilnclay,
+    Block::EmberCrystal,
+    Block::CedarLog,
+    Block::CedarPlanks,
+    Block::Thatch,
+    Block::Wattle,
+    Block::Hedge,
+    Block::BlossomHedge,
+    Block::Flagstone,
+    Block::Rushmat,
+    Block::Peat,
+    Block::IndigoTile,
+    Block::SaffronTile,
+    Block::VerdantTile,
+    Block::CrimsonTile,
+    Block::IvoryTile,
+    Block::Mosaic,
+    Block::Brass,
+    Block::Pewter,
+    Block::Beacon,
 ];
 
 impl Block {
@@ -507,6 +589,33 @@ impl Block {
 
 
             116=>Block::Flow1,117=>Block::Flow2,118=>Block::Flow3,119=>Block::Flow4,120=>Block::Flow5,121=>Block::Flow6,122=>Block::Flow7,123=>Block::FallingWater,
+            124 => Block::Emberstone,
+            125 => Block::Cinderbrick,
+            126 => Block::Soot,
+            127 => Block::Charcoal,
+            128 => Block::ForgeLamp,
+            129 => Block::Ash,
+            130 => Block::Slagglass,
+            131 => Block::Kilnclay,
+            132 => Block::EmberCrystal,
+            133 => Block::CedarLog,
+            134 => Block::CedarPlanks,
+            135 => Block::Thatch,
+            136 => Block::Wattle,
+            137 => Block::Hedge,
+            138 => Block::BlossomHedge,
+            139 => Block::Flagstone,
+            140 => Block::Rushmat,
+            141 => Block::Peat,
+            142 => Block::IndigoTile,
+            143 => Block::SaffronTile,
+            144 => Block::VerdantTile,
+            145 => Block::CrimsonTile,
+            146 => Block::IvoryTile,
+            147 => Block::Mosaic,
+            148 => Block::Brass,
+            149 => Block::Pewter,
+            150 => Block::Beacon,
             _ => Block::Air,
         }
     }
@@ -526,7 +635,7 @@ impl Block {
     pub fn liquid_height(self)->f32{match self.water_level(){Some(1..=7)=>0.875-self.water_level().unwrap() as f32*0.10,Some(8)=>1.0,_=>0.875}}
     pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest | Self::RawGame | Self::Roast | Self::Hide | Self::Bandage | Self::BerryPreserve) }
     pub fn is_placeable(self) -> bool { !self.is_item() && !self.is_flow() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
-    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone) }
+    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone|Self::ForgeLamp|Self::EmberCrystal|Self::Beacon) }
 
     pub fn is_breakable(self) -> bool {
         !matches!(self, Block::Air | Block::Water | Block::Bedrock) && !self.is_flow()
@@ -656,6 +765,33 @@ impl Block {
             Block::BeaconStone=>T_BEACON_STONE,
             Block::SiltBrick=>T_SILT_BRICK,
             Block::BasaltTile=>T_BASALT_TILE,
+            Block::Emberstone => T_EMBERSTONE,
+            Block::Cinderbrick => T_CINDERBRICK,
+            Block::Soot => T_SOOT,
+            Block::Charcoal => T_CHARCOAL,
+            Block::ForgeLamp => T_FORGE_LAMP,
+            Block::Ash => T_ASH,
+            Block::Slagglass => T_SLAGGLASS,
+            Block::Kilnclay => T_KILNCLAY,
+            Block::EmberCrystal => T_EMBER_CRYSTAL,
+            Block::CedarLog => match face { Face::Side => T_CEDAR_LOG_SIDE, _ => T_CEDAR_LOG_TOP },
+            Block::CedarPlanks => T_CEDAR_PLANKS,
+            Block::Thatch => T_THATCH,
+            Block::Wattle => T_WATTLE,
+            Block::Hedge => T_HEDGE,
+            Block::BlossomHedge => T_BLOSSOM_HEDGE,
+            Block::Flagstone => T_FLAGSTONE,
+            Block::Rushmat => T_RUSHMAT,
+            Block::Peat => T_PEAT,
+            Block::IndigoTile => T_INDIGO_TILE,
+            Block::SaffronTile => T_SAFFRON_TILE,
+            Block::VerdantTile => T_VERDANT_TILE,
+            Block::CrimsonTile => T_CRIMSON_TILE,
+            Block::IvoryTile => T_IVORY_TILE,
+            Block::Mosaic => T_MOSAIC,
+            Block::Brass => T_BRASS,
+            Block::Pewter => T_PEWTER,
+            Block::Beacon => T_BEACON,
 
 
 
@@ -782,6 +918,33 @@ impl Block {
             Block::BeaconStone=>"Beacon Stone",
             Block::SiltBrick=>"Silt Brick",
             Block::BasaltTile=>"Basalt Tile",
+            Block::Emberstone => "Emberstone",
+            Block::Cinderbrick => "Cinder Brick",
+            Block::Soot => "Soot Block",
+            Block::Charcoal => "Charcoal Block",
+            Block::ForgeLamp => "Forge Lamp",
+            Block::Ash => "Ash Bed",
+            Block::Slagglass => "Slagglass",
+            Block::Kilnclay => "Kiln Clay",
+            Block::EmberCrystal => "Ember Crystal",
+            Block::CedarLog => "Cedar Log",
+            Block::CedarPlanks => "Cedar Planks",
+            Block::Thatch => "Thatch",
+            Block::Wattle => "Wattle Panel",
+            Block::Hedge => "Hedge",
+            Block::BlossomHedge => "Blossom Hedge",
+            Block::Flagstone => "Flagstone",
+            Block::Rushmat => "Rush Mat",
+            Block::Peat => "Peat",
+            Block::IndigoTile => "Indigo Tile",
+            Block::SaffronTile => "Saffron Tile",
+            Block::VerdantTile => "Verdant Tile",
+            Block::CrimsonTile => "Crimson Tile",
+            Block::IvoryTile => "Ivory Tile",
+            Block::Mosaic => "Glazed Mosaic",
+            Block::Brass => "Brass Block",
+            Block::Pewter => "Pewter Block",
+            Block::Beacon => "Hearth Beacon",
 
 
 

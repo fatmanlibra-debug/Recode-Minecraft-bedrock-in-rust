@@ -1,3 +1,10 @@
+# Hearthlands (on Expanse, CI pending)
+
+- 27 new original blocks on three new hotbar pages (15 pages): Hearth (Emberstone, Cinder Brick, Soot Block, Charcoal Block, Forge Lamp, Ash Bed, Slagglass, Kiln Clay, Ember Crystal), Grove (Cedar Log, Cedar Planks, Thatch, Wattle Panel, Hedge, Blossom Hedge, Flagstone, Rush Mat, Peat) and Artisan (Indigo, Saffron, Verdant, Crimson and Ivory Tiles, Glazed Mosaic, Brass Block, Pewter Block, Hearth Beacon).
+- Block ids 124..150 (ids 116..123 stay reserved for water states); 27 new recipes; Forge Lamp, Ember Crystal and Hearth Beacon emit light.
+- Saves stay compatible: all existing inventory arrays are unchanged and the new blocks use a fourth defaulted array.
+- Not yet compiled or tested in CI.
+
 # Tides 0.8.0
 
 - Versioned ocean terrain, five marine habitats, submerged structures and waterlogged vegetation.
