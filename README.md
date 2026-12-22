@@ -4,6 +4,16 @@
 
 Voxelwild is an independent Rust-powered voxel sandbox for Android, Windows, and Linux. It is built with Bevy and uses original project code and generated assets; it does not include Minecraft/Bedrock source code or Mojang assets.
 
+## Current Android preview: Expanse 0.14.0
+
+[Download the published APK](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/download/voxelwild-expanse-0.14.0-1/voxelwild-expanse-0.14.0.apk) · [Release notes](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-expanse-0.14.0-1) · [Source branch](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/tree/expanse-v014)
+
+Expanse adds 192-block terrain, sea level 58, continental rivers and caverns, baked local lighting, land wildlife and an ingredient-aware recipe book. It passed 39 engine tests and Android 13/15 emulator checks; device-specific flicker is not certified. The independent APK can coexist with previous previews.
+
+Estuary 0.15 is in development on [estuary-v015](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/tree/estuary-v015). Its inventory, fluid and launcher updates are not advertised as released until the validation workflow publishes the APK.
+
+The [live project website](https://voxelwild.evenhoneydew4.chatgpt.site) has been updated to show the current release and archive. Windows and Linux packaging are still planned milestones.
+
 ## Tides 0.8.0 — released (build 62)
 
 Tides introduces five marine habitats, 27 new block and item types (63 total selectable slots), 41 built-in recipes, four marine creature species, fishing, rafts, diving equipment, sponges, waterlogged plants, procedural wrecks and ruins, and a direct reef expedition option. Blocks and terrain generators from older saves remain stable. See the [Tides guide](TIDES.md) for the full feature and crafting reference.
@@ -16,7 +26,7 @@ Android launcher Play / Locker / Versions, three instant built-in packs, importe
 
 ## Get Voxelwild
 
-- **Android APK:** [Download the latest release](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/latest)
+- **Android APK:** [Browse published APKs](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases)
 - **Website:** [Voxelwild home](https://voxelwild.evenhoneydew4.chatgpt.site)
 - **Classic 0.6:** [Install the independent legacy edition](https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6)
 - **Sample packs:** [Riverstone and Workshop](packs/README.md)
