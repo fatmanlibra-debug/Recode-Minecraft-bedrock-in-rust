@@ -280,7 +280,7 @@ pub fn desktop_input(
     windows:Query<&Window,With<bevy::window::PrimaryWindow>>,
 ) {
     if keys.just_pressed(KeyCode::KeyI){hotbar.recipe_book=false;hotbar.catalog_open=!hotbar.catalog_open;return;}
-    if keys.just_pressed(KeyCode::KeyEscape)&&(hotbar.catalog_open||hotbar.recipe_book){hotbar.catalog_open=false;hotbar.recipe_book=false;return;}
+    if keys.just_pressed(KeyCode::Escape)&&(hotbar.catalog_open||hotbar.recipe_book){hotbar.catalog_open=false;hotbar.recipe_book=false;return;}
     if hotbar.catalog_open{
         if mouse.just_pressed(MouseButton::Left){if let Ok(w)=windows.get_single(){if let Some(p)=w.cursor_position(){crate::hud::bag_click(&crate::hud::Layout::new(w.width(),w.height()),p,&mut hotbar);}}}
         return;
@@ -639,6 +639,7 @@ pub fn block_interaction(
             && !overlaps_player(feet, target)
         {
             let block = hotbar.block();
+            if (block==Block::Water||block==Block::WaterJar)&&cur==Block::Water{return;}
             if !(block.is_placeable() || (block==Block::Water&&!hotbar.survival) || (block==Block::WaterJar&&world.generator>=5)) {
                 hotbar.notice=format!("{} is an inventory item",block.name());hotbar.label_timer=3.0;return;
             }
