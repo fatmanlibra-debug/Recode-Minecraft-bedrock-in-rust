@@ -233,6 +233,8 @@ jobs:
           name: smoke-test-output-api-${{ matrix.api-level }}
           path: |
             expanse-*.png
+            estuary-*.png
+            estuary-assignment.ron
             expanse-book-logcat.txt
             catalog-screenshot.png
             launcher-screenshot.png

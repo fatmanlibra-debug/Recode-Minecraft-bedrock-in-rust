@@ -184,7 +184,7 @@ if grep -Eqi 'RustPanic|error\[B[0-9]{4}\]|FATAL EXCEPTION|Fatal signal|SIGSEGV|
 fi
 echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
 grep 'MEADOW_HUD isometric cubes, viewmodel and night shade' smoke-logcat.txt
-python3 scripts/check-stable-frames.py stationary smoke-logcat.txt
+python3 scripts/check-estuary-frames.py stationary smoke-logcat.txt
 grep -q 'EXPANSE_WORLD generator=5 height=192 sea=58' smoke-logcat.txt
 # Exercise the new crafting interface through the actual survival game touch UI.
 read -r BX BY RX RY < <(python3 - <<'PY_BOOK'
@@ -229,7 +229,7 @@ for frame in $(seq -w 1 12); do
   adb exec-out screencap -p > "reef-stationary-$frame.png"
   sleep 0.15
 done
-python3 scripts/check-stable-frames.py reef-stationary reef-logcat.txt
+python3 scripts/check-estuary-frames.py reef-stationary reef-logcat.txt
 # Dive and turn; mobile swim controls are visible while immersed.
 adb shell input swipe $((W*79/100)) $((H*76/100)) $((W*79/100)) $((H*76/100)) 1000
 adb shell input swipe $((W*67/100)) $((H*46/100)) $((W*78/100)) $((H*51/100)) 900
@@ -272,7 +272,7 @@ for frame in $(seq -w 1 12); do
   adb exec-out screencap -p > "surface-$frame.png"
   sleep 0.15
 done
-python3 scripts/check-stable-frames.py surface surface-logcat.txt
+python3 scripts/check-estuary-frames.py surface surface-logcat.txt
 dump_shot surface_preview
 echo "SURFACE SMOKE PASSED: stationary water surface and hotbar"
 
@@ -315,7 +315,7 @@ for frame in $(seq -w 1 12); do
   adb exec-out screencap -p > "night-$frame.png"
   sleep 0.15
 done
-python3 scripts/check-stable-frames.py night night-logcat.txt
+python3 scripts/check-estuary-frames.py night night-logcat.txt
 python3 scripts/check-meadow-views.py
 dump_shot night_preview
 echo "NIGHT AND VIEWMODEL SMOKE PASSED"
@@ -332,9 +332,16 @@ PY_TAP
 adb shell input swipe "$BX" "$BY" "$BX" "$BY" 300
 sleep 2
 adb exec-out screencap -p > catalog-screenshot.png
-adb shell input swipe "$PX" "$PY" "$PX" "$PY" 300
-sleep 2
-adb logcat -d > night-logcat.txt
+for attempt in 1 2 3; do
+  adb shell input swipe "$PX" "$PY" "$PX" "$PY" 300
+  sleep 2
+  adb logcat -d > night-logcat.txt
+  if grep -q 'ESTUARY_ASSIGN slot=0 item=2' night-logcat.txt; then break; fi
+done
 grep -q 'ESTUARY_ASSIGN slot=0 item=2' night-logcat.txt
 require_game_foreground catalog-assignment
-echo "ESTUARY INVENTORY PASS: actual field inventory item assigned to toolbar"
+adb exec-out screencap -p > estuary-assigned.png
+sleep 11
+adb shell run-as "$PKG" cat files/world.ron > estuary-assignment.ron
+grep -q 'hotbar_slots:Some((2,1,3,' estuary-assignment.ron
+echo "ESTUARY INVENTORY PASS: actual field inventory item assigned to toolbar and persisted in world save"
