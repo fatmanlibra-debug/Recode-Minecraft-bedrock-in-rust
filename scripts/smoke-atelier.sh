@@ -32,7 +32,7 @@ tap_text() {
     C=$(python3 - "$LABEL" <<'PY_UI'
 import re, sys, xml.etree.ElementTree as ET
 for n in ET.parse("locker.xml").iter("node"):
-    if n.get("text","")==sys.argv[1]:
+    if n.get("text","")==sys.argv[1] or n.get("content-desc","")==sys.argv[1]:
         a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
         if len(a)==4 and a[2]>a[0] and a[3]>a[1]:
             print((a[0]+a[2])//2,(a[1]+a[3])//2)
@@ -41,9 +41,17 @@ PY_UI
 )
     if [ -n "$C" ]; then adb shell input tap $C; return 0; fi
     if [[ "$LABEL" != "Home" && "$LABEL" != "Discover" && "$LABEL" != "Versions" && "$LABEL" != "Library" && "$LABEL" != "Settings" ]]; then
-      size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
-      w=${size%x*};h=${size#*x}
-      adb shell input swipe $((w/2)) $((h*70/100)) $((w/2)) $((h*29/100)) 350 || true
+      read -r X Y1 Y2 < <(python3 - <<'PY_SCROLL'
+import re,xml.etree.ElementTree as ET
+for n in ET.parse("locker.xml").iter("node"):
+    if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true":
+        a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(a)==4 and a[3]-a[1]>80:
+            print((a[0]+a[2])//2,a[1]+(a[3]-a[1])*85//100,a[1]+(a[3]-a[1])*20//100);break
+else: print(160,380,160)
+PY_SCROLL
+)
+      adb shell input swipe "$X" "$Y1" "$X" "$Y2" 350 || true
     fi
   done
   echo "Launcher control unavailable: $LABEL"; return 1
@@ -56,6 +64,9 @@ tap_text Discover
 tap_text 'Install & activate'
 # Built-in offline .mcpack archive is passed through the normal recipe parser.
 tap_text Discover
+tap_text 'Search packs'
+adb shell input text Workshop
+adb shell input keyevent 4
 tap_text 'Install Workshop'
 adb shell run-as "$PKG" cat shared_prefs/launcher_v1.xml | grep -q 'bc572e31-3ba1-4df2-b6ed-3ca1cb632aad'
 adb exec-out screencap -p > locker-screenshot.png

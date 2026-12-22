@@ -139,7 +139,7 @@ public final class LauncherActivity extends Activity {
         lockerPage.setVisibility(tab==2?View.VISIBLE:View.GONE);
         versionsPage.setVisibility(tab==3?View.VISIBLE:View.GONE);
         settingsPage.setVisibility(tab==4?View.VISIBLE:View.GONE);
-        launchDock.setVisibility(tab==0||tab==1?View.VISIBLE:View.GONE);
+        launchDock.setVisibility(tab==0?View.VISIBLE:View.GONE);
         Button[] tabs={playTab,worldsTab,lockerTab,versionsTab,settingsTab};
         for(int i=0;i<tabs.length;i++){
             tabs[i].setTextColor(i==tab?ACCENT:MUTED);
@@ -226,11 +226,13 @@ public final class LauncherActivity extends Activity {
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);c.addView(line);
             TextView icon=label(i==current?"◆":"◇",24);icon.setTextColor(ACCENT);
             icon.setGravity(Gravity.CENTER);icon.setBackground(background(0xff2a3e3c,0,12));
-            line.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
-            LinearLayout title=vertical();title.setPadding(dp(12),0,0,0);line.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-            heading(title,n,17).setPadding(0,0,0,dp(2));
+            line.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+            LinearLayout title=vertical();title.setPadding(dp(8),0,0,0);line.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            heading(title,n,16).setPadding(0,0,0,dp(2));
             muted(title,GENERATIONS[gen]+" · "+(saved?"Saved world":"No save yet")+" · "+prefs.getStringSet(k+"packs",Collections.emptySet()).size()+" packs",12);
-            Button choose=button(c,i==current?"Selected instance":"Select "+n,v->{
+            Button choose=new Button(this);choose.setAllCaps(false);choose.setText(i==current?"Selected":"Select");choose.setContentDescription("Select "+n);choose.setTextSize(12);choose.setTextColor(i==current?ACCENT:TEXT);choose.setMinWidth(0);choose.setMinimumWidth(0);choose.setMinHeight(dp(46));choose.setPadding(dp(8),0,dp(8),0);choose.setBackground(background(i==current?0xff2a453e:0xff293644,0,9));
+            LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(-2,dp(46));action.setMargins(dp(8),0,0,0);line.addView(choose,action);
+            choose.setOnClickListener(v->{
                 if(busy||!saveWorld())return;
                 current=slot;readWorld();refreshWorldPicker();refreshWorldList();scroll.post(()->scroll.scrollTo(0,0));status.setText("Selected "+name.getText());
             });
@@ -294,7 +296,7 @@ public final class LauncherActivity extends Activity {
         worlds=spinner(profile,worldLabels());worlds.setSelection(current);
         details=muted(profile,"",13);worldSummary=muted(profile,"",12);
         LinearLayout shortcuts=new LinearLayout(this);shortcuts.setOrientation(LinearLayout.HORIZONTAL);profile.addView(shortcuts);
-        compact(button(shortcuts,"Library",v->showTab(1)));
+        compact(button(shortcuts,"Manage",v->showTab(1)));
         compact(button(shortcuts,"New world",v->quickWorld()));
         compact(button(shortcuts,"Content",v->showTab(2)));
         expedition=button(playPage,"START REEF EXPEDITION",v->{
@@ -311,7 +313,7 @@ public final class LauncherActivity extends Activity {
             .setPositiveButton("Close",null).show());
 
         heading(worldsPage,"Instance library",28);muted(worldsPage,"Your worlds, editions and installed content.",14);
-        primary(button(worldsPage,"Create instance",v->quickWorld()));
+        LinearLayout libraryActions=new LinearLayout(this);worldsPage.addView(libraryActions);compact(button(libraryActions,"Create instance",v->quickWorld()));compact(button(libraryActions,"Play selected",v->launch(false)));
         worldList=vertical();worldsPage.addView(worldList);
         LinearLayout settings=card(worldsPage);heading(settings,"World settings",18);
         addLabel(settings,"World name");name=field(settings,"World name");
@@ -332,7 +334,7 @@ public final class LauncherActivity extends Activity {
         primary(button(lockerPage,"Import pack",v->openPack()));
         muted(lockerPage,"Original content for your selected instance.",13);
         button(lockerPage,"Browse project pack downloads",v->browse("https://voxelwild.evenhoneydew4.chatgpt.site/#packs"));
-        packSearch=field(lockerPage,"Search packs");
+        packSearch=field(lockerPage,"Search packs");packSearch.setContentDescription("Search packs");
         packSearch.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){refreshLocker();}
