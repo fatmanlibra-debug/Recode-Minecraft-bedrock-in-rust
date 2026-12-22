@@ -29,7 +29,7 @@ pub fn data_dir()->PathBuf {
     #[cfg(not(target_os="android"))]
     {directories::ProjectDirs::from("com","RustVoxel","SandboxDepthsPreview").map(|p|p.data_local_dir().to_path_buf()).unwrap_or_else(||PathBuf::from("."))}
 }
-fn valid_block(id:u16)->bool {id>0 && (id as usize)<BLOCK_COUNT && id!=10 && id!=11 && id!=68 && id!=71 && !(103..=106).contains(&id)}
+fn valid_block(id:u16)->bool {id>0 && (id as usize)<BLOCK_COUNT && id!=10 && id!=11 && id!=68 && id!=71 && !(103..=106).contains(&id) && !(116..=123).contains(&id)}
 fn decode_rgb(hex:&str)->Option<Vec<u8>> {
     if hex.len()!=TILE_PX*TILE_PX*6 || !hex.is_ascii(){return None;}
     (0..hex.len()).step_by(2).map(|i|u8::from_str_radix(&hex[i..i+2],16).ok()).collect()

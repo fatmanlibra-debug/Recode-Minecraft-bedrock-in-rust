@@ -36,6 +36,7 @@ struct SaveData {
     #[serde(default)] inventory_islands: [u16;18],
     #[serde(default)] inventory_homestead: [u16;13],
     #[serde(default)] inventory_expanse:[u16;9],
+    #[serde(default)] inventory_hearth:[u16;27],
     #[serde(default)] storage: Vec<([i32;3],Vec<(u8,u16)>)>,
     #[serde(default)] camp: Option<[i32;3]>,
     #[serde(default)] equipped: Option<u8>,
@@ -135,7 +136,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
         inventory[66..76].copy_from_slice(&s.inventory_depths.map(|n|n.min(999)));
         inventory[76..94].copy_from_slice(&s.inventory_islands.map(|n|n.min(999)));
         inventory[94..107].copy_from_slice(&s.inventory_homestead.map(|n|n.min(999)));
-        inventory[107..].copy_from_slice(&s.inventory_expanse.map(|n|n.min(999)));
+        inventory[107..116].copy_from_slice(&s.inventory_expanse.map(|n|n.min(999)));
+        inventory[124..].copy_from_slice(&s.inventory_hearth.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -214,7 +216,8 @@ fn write_save(
         inventory_depths: hotbar.inventory[66..76].try_into().expect("Depths inventory length"),
         inventory_islands: hotbar.inventory[76..94].try_into().expect("Islands inventory length"),
         inventory_homestead:hotbar.inventory[94..107].try_into().expect("Homestead inventory length"),
-        inventory_expanse:hotbar.inventory[107..].try_into().expect("Expanse inventory length"),
+        inventory_expanse:hotbar.inventory[107..116].try_into().expect("Expanse inventory length"),
+        inventory_hearth:hotbar.inventory[124..].try_into().expect("Hearthlands inventory length"),
         storage:world.storage.iter().filter(|(_,slots)|!slots.is_empty()).map(|(p,slots)|(p.to_array(),slots.clone())).collect(),
         camp:world.camp.map(|p|p.to_array()),
         equipped:hotbar.equipped.filter(|&b|hotbar.count(b)>0).map(|b|b as u8),
