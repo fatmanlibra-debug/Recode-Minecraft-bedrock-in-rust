@@ -46,6 +46,9 @@ pub struct PlayerInput {
 #[derive(Resource)]
 pub struct Hotbar {
     pub selected: usize,
+    pub slots: Option<[Block;9]>,
+    pub bag_page: usize,
+    pub recipe_override: Option<crate::launch::Recipe>,
     pub label_timer: f32,
     pub page: usize,
     pub survival: bool,
@@ -61,22 +64,52 @@ pub struct Hotbar {
 }
 
 impl Default for Hotbar {
- fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,recipe_book:false,recipe_page:0,equipped:None,mining:None,notice:String::new()}}
+ fn default()->Self{Self{selected:0,slots:None,bag_page:0,recipe_override:None,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,recipe_book:false,recipe_page:0,equipped:None,mining:None,notice:String::new()}}
 }
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
         self.selected = i.min(8);self.mining=None;
-        self.recipe_cursor=0;self.notice.clear();
+        self.recipe_cursor=0;self.recipe_override=None;self.notice.clear();
         self.label_timer = 1.6;
     }
     pub fn block(&self) -> Block {
-        HOTBAR[self.page * 9 + self.selected]
+        self.slot_block(self.selected)
     }
-    pub fn cycle_page(&mut self) { self.choose_page((self.page + 1) % PAGE_COUNT); }
+    pub fn slot_block(&self,i:usize)->Block {
+        self.slots.map(|s|s[i.min(8)]).unwrap_or(HOTBAR[self.page*9+i.min(8)])
+    }
+    pub fn visible_slot(&self,i:usize)->Block{
+        let b=self.slot_block(i);if self.survival && self.count(b)==0{Block::Air}else{b}
+    }
+    pub fn bag_items(&self)->Vec<Block>{
+        if self.survival { (1..BLOCK_COUNT).map(|i|Block::from_u8(i as u8)).filter(|b|self.count(*b)>0).collect() }
+        else { HOTBAR.iter().copied().chain(std::iter::once(Block::Water)).collect() }
+    }
+    pub fn bag_count(&self)->usize {let n=if self.survival{self.inventory.iter().skip(1).filter(|&&n|n>0).count()}else{HOTBAR.len()+1};n.div_ceil(27).max(1)}
+    pub fn assign(&mut self,b:Block)->bool{
+        if b!=Block::Air && (!self.bag_items().contains(&b)){return false}
+        let selected=self.selected.min(8);
+        let mut slots=self.slots.unwrap_or_else(||std::array::from_fn(|i|HOTBAR[self.page*9+i]));
+        if b!=Block::Air{if let Some(old)=slots.iter().position(|&v|v==b){slots.swap(old,selected);}else{slots[selected]=b;}}
+        else{slots[selected]=b;}
+        self.slots=Some(slots);self.select(selected);true
+    }
+    pub fn cycle_page(&mut self) {
+        if self.slots.is_some(){self.catalog_open=true;self.bag_page=(self.bag_page+1)%self.bag_count();}
+        else{self.choose_page((self.page + 1) % PAGE_COUNT);}
+    }
     pub fn choose_page(&mut self, page:usize) {self.page=page.min(PAGE_COUNT-1);self.catalog_open=false;self.mining=None;self.recipe_cursor=0;self.notice.clear();self.label_timer=1.6;}
-    pub fn count(&self, block: Block) -> u16 { self.inventory[block as usize] }
-    pub fn add(&mut self, block: Block, amount: u16) { let n = &mut self.inventory[block as usize]; *n = n.saturating_add(amount).min(999); }
+    pub fn count(&self, block: Block) -> u16 { self.inventory.get(block as usize).copied().unwrap_or(0) }
+    pub fn add(&mut self, block: Block, amount: u16) {
+        let Some(n)=self.inventory.get_mut(block as usize)else{return};*n=n.saturating_add(amount).min(999);
+        if *n>0 && block!=Block::Air {if let Some(slots)=&mut self.slots{
+            if !slots.contains(&block){
+                if let Some(i)=slots.iter().position(|&b|b==Block::Air||self.inventory[b as usize]==0){slots[i]=block;}
+            }
+        }}
+    }
     pub fn selected_recipe(&self)->Option<crate::launch::Recipe> {
+        if let Some(r)=self.recipe_override{return Some(r);}
         let id=self.block() as u8;
         let n=self.recipes.iter().filter(|r|r.input==id).count();
         if n==0 {None} else {self.recipes.iter().filter(|r|r.input==id).nth(self.recipe_cursor%n).copied()}
@@ -93,9 +126,10 @@ impl Hotbar {
     pub fn choose_recipe(&mut self,r:crate::launch::Recipe)->bool{
         let Some(i)=HOTBAR.iter().position(|b|*b as u8==r.input) else{return false};
         let Some(j)=self.recipes.iter().filter(|x|x.input==r.input).position(|x|*x==r)else{return false};
-        self.choose_page(i/9);self.select(i%9);self.recipe_cursor=j;self.recipe_book=false;true
+        if self.slots.is_some(){self.recipe_override=Some(r);self.recipe_book=false;self.notice=format!("Recipe: {}",Block::from_u8(r.output).name());self.label_timer=3.0;}
+        else{self.choose_page(i/9);self.select(i%9);self.recipe_cursor=j;self.recipe_book=false;}true
     }
-    pub fn next_recipe(&mut self){self.recipe_cursor=self.recipe_cursor.wrapping_add(1);self.notice.clear();self.label_timer=3.0;}
+    pub fn next_recipe(&mut self){self.recipe_override=None;self.recipe_cursor=self.recipe_cursor.wrapping_add(1);self.notice.clear();self.label_timer=3.0;}
     pub fn craft(&mut self) {
         if !self.survival {return;}
         let Some(r)=self.selected_recipe() else {self.notice="No recipe for selected block".into();self.label_timer=3.0;return;};
@@ -113,7 +147,7 @@ impl Hotbar {
     }
     pub fn protection(&self)->f32{match self.equipped.filter(|&b|self.count(b)>0){Some(Block::ReedVest)=>0.20,Some(Block::IronVest)=>0.45,_=>0.0}}
     pub fn has_selected(&self, block:Block)->bool{self.block()==block&&(!self.survival||self.count(block)>0)}
-    pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let n=&mut self.inventory[block as usize]; if *n == 0 { return false; } *n -= 1; true }
+    pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let Some(n)=self.inventory.get_mut(block as usize)else{return false}; if *n == 0 { return false; } *n -= 1; true }
 }
 
 #[derive(Resource, Default)]
@@ -134,6 +168,7 @@ pub struct InitialState {
     pub time: f32,
     pub flying: bool,
     pub page: usize,
+    pub hotbar_slots:Option<[u8;9]>,
     pub inventory: [u16; BLOCK_COUNT],
     pub health: f32,
     pub hunger:f32,
@@ -176,6 +211,12 @@ pub fn spawn_player(
     hotbar.selected = init.slot.min(8);
     hotbar.page = init.page.min(PAGE_COUNT-1);
     hotbar.inventory = init.inventory;hotbar.equipped=init.equipped;
+    let mut slots=init.hotbar_slots.map(|ids|ids.map(Block::from_u8)).unwrap_or_else(||std::array::from_fn(|i|HOTBAR[hotbar.page*9+i]));
+    if hotbar.survival && init.hotbar_slots.is_none(){
+        for b in &mut slots{if hotbar.count(*b)==0{*b=Block::Air;}}
+        for b in hotbar.bag_items(){if !slots.contains(&b){if let Some(i)=slots.iter().position(|&b|b==Block::Air){slots[i]=b;}}}
+    }
+    hotbar.slots=Some(slots);
     commands.insert_resource(ParticleMesh(meshes.add(Cuboid::new(0.12, 0.12, 0.12))));
     let end = (dist.0 * 16) as f32;
     commands
@@ -236,7 +277,15 @@ pub fn desktop_input(
     mut input: ResMut<PlayerInput>,
     mut hotbar: ResMut<Hotbar>,
     mut cooldown: Local<f32>,
+    windows:Query<&Window,With<bevy::window::PrimaryWindow>>,
 ) {
+    if keys.just_pressed(KeyCode::KeyI){hotbar.recipe_book=false;hotbar.catalog_open=!hotbar.catalog_open;return;}
+    if keys.just_pressed(KeyCode::KeyEscape)&&(hotbar.catalog_open||hotbar.recipe_book){hotbar.catalog_open=false;hotbar.recipe_book=false;return;}
+    if hotbar.catalog_open{
+        if mouse.just_pressed(MouseButton::Left){if let Ok(w)=windows.get_single(){if let Some(p)=w.cursor_position(){crate::hud::bag_click(&crate::hud::Layout::new(w.width(),w.height()),p,&mut hotbar);}}}
+        return;
+    }
+    if hotbar.recipe_book{return;}
     let mut m = Vec2::ZERO;
     if keys.pressed(KeyCode::KeyW) {
         m.y += 1.0;
@@ -390,8 +439,9 @@ pub fn player_physics(
     };
     let accel = if p.on_ground || p.flying || in_water { 14.0 } else { 5.0 };
     let k = 1.0 - (-accel * dt).exp();
-    p.vel.x += (wish.x * speed - p.vel.x) * k;
-    p.vel.z += (wish.z * speed - p.vel.z) * k;
+    let flow=if in_water&&!p.flying{world.horizontal_current(feet+Vec3::Y*0.5)}else{Vec2::ZERO};
+    p.vel.x += (wish.x * speed + flow.x - p.vel.x) * k;
+    p.vel.z += (wish.z * speed + flow.y - p.vel.z) * k;
 
     if p.flying {
         p.vel.y = (input.jump as i32 - input.descend as i32) as f32 * 8.0;
@@ -462,10 +512,11 @@ pub fn player_physics(
 pub fn update_selection(
     world: Res<VoxelWorld>,
     mut selection: ResMut<Selection>,
+    hotbar:Res<Hotbar>,
     q: Query<&Transform, With<Player>>,
 ) {
     let Ok(tf) = q.get_single() else { return; };
-    selection.hit = raycast(&world, tf.translation, *tf.forward(), REACH);
+    selection.hit = crate::world::raycast_liquids(&world, tf.translation, *tf.forward(), REACH,!hotbar.survival&&hotbar.block()==Block::Water);
 }
 
 fn overlaps_player(feet: Vec3, cell: IVec3) -> bool {
@@ -527,6 +578,7 @@ pub fn block_interaction(
 ) {
     let Ok(tf) = q.get_single() else { return; };
     if input.next_page { hotbar.cycle_page(); }
+    if hotbar.catalog_open || hotbar.recipe_book{return;}
     if input.next_recipe {hotbar.next_recipe();}
     if input.craft {
         let station=hotbar.selected_recipe().and_then(recipe_station);
@@ -542,6 +594,7 @@ pub fn block_interaction(
     if input.place{hotbar.mining=None;}
     if input.break_ {
         let b = world.get(hit);
+        if !hotbar.survival&&hotbar.block()==Block::Water&&b.water_level().is_some(){dirty.0.extend(world.set_block(hit,Block::Air));return;}
         if b.is_breakable() {
             if b==Block::SalvageCache {
                 if hotbar.survival {
@@ -575,33 +628,34 @@ pub fn block_interaction(
             // Keep block breaking visually calm: no burst particles.
         }
     } else if input.place {
+        if normal==IVec3::ZERO{return;}
         let target = hit + normal;
         let cur = world.get(target);
         let feet = tf.translation - Vec3::Y * EYE;
-        if (cur == Block::Air || cur == Block::Water)
+        if (cur == Block::Air || cur.water_level().is_some())
             && target.y >= 0
             && target.y < world.height_limit()
             && world.chunks.contains_key(&crate::world::chunk_of(target))
             && !overlaps_player(feet, target)
         {
             let block = hotbar.block();
-            if !block.is_placeable() {
+            if !(block.is_placeable() || (block==Block::Water&&!hotbar.survival) || (block==Block::WaterJar&&world.generator>=5)) {
                 hotbar.notice=format!("{} is an inventory item",block.name());hotbar.label_timer=3.0;return;
             }
-            if block.is_aquatic_plant() && cur!=Block::Water {
+            if block.is_aquatic_plant() && !cur.is_water() {
                 hotbar.notice="Marine plants need water".into();hotbar.label_timer=3.0;return;
             }
             if hotbar.consume(block) {
-                if block==Block::Sponge && cur==Block::Water {
+                if block==Block::Sponge && cur.water_level().is_some() {
                     // Drain at most a 33-cell sphere; never destroy waterlogged flora or natural solids.
                     dirty.0.extend(world.set_block(target,Block::WetSponge));
                     for y in -2i32..=2 {for z in -2i32..=2 {for x in -2i32..=2 {
                         if x*x+y*y+z*z<=4 {
                             let p=target+IVec3::new(x,y,z);
-                            if world.get(p)==Block::Water {dirty.0.extend(world.set_block(p,Block::Air));}
+                            if world.get(p).water_level().is_some() {dirty.0.extend(world.set_block(p,Block::Air));}
                         }
                     }}}
-                }else{dirty.0.extend(world.set_block(target,block));}
+                }else{dirty.0.extend(world.set_block(target,if block==Block::WaterJar{Block::Water}else{block}));}
             }
         }
     }
@@ -697,5 +751,28 @@ mod recipe_book_tests{
         h.add(Block::RawGame,1);h.add(Block::Coal,1);
         assert_eq!(h.book_recipes()[0],b);assert!(h.choose_recipe(b));assert_eq!(h.selected_recipe(),Some(b));
         h.craft();assert_eq!(h.count(Block::Roast),1);assert_eq!(h.count(Block::RawGame),0);
+    }
+}
+
+#[cfg(test)]
+mod estuary_inventory_tests{
+    use super::*;
+    #[test]fn owned_bag_assigns_without_duplicating_or_replacing_other_slots(){
+        let mut h=Hotbar{survival:true,slots:Some([Block::Air;9]),..Default::default()};
+        h.add(Block::Log,5);h.add(Block::Stone,12);
+        assert_eq!(h.slot_block(0),Block::Log);assert_eq!(h.slot_block(1),Block::Stone);
+        assert_eq!(h.bag_items(),vec![Block::Stone,Block::Log]);
+        assert!(!h.assign(Block::Gold));h.select(4);
+        assert!(h.assign(Block::Log));assert_eq!(h.slot_block(4),Block::Log);
+        assert_eq!(h.slot_block(0),Block::Air);assert_eq!(h.slot_block(1),Block::Stone);
+        assert_eq!(h.count(Block::Log),5);
+        h.assign(Block::Air);assert_eq!(h.count(Block::Log),5);
+    }
+    #[test]fn recipe_only_changes_recipe_not_toolbar(){
+        let r=crate::launch::Recipe::single(6,1,8,4);
+        let mut h=Hotbar{survival:true,slots:Some([Block::Air;9]),recipes:vec![r],..Default::default()};
+        h.add(Block::Log,1);let old=h.slots;
+        assert!(h.choose_recipe(r));assert_eq!(h.slots,old);assert_eq!(h.selected_recipe(),Some(r));
+        h.craft();assert_eq!(h.count(Block::Planks),4);assert_eq!(h.count(Block::Log),0);
     }
 }

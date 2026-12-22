@@ -1,4 +1,4 @@
-//! Clearwater texture set: original, deterministic sixteen-pixel material tiles.
+//! Estuary texture set: original, deterministic sixteen-pixel material tiles.
 //! Deliberate clusters, bevels and directional grain replace per-pixel white noise.
 //! IDs and dimensions remain unchanged for existing worlds and imported packs.
 use crate::blocks::*;
@@ -148,23 +148,49 @@ fn icon(tile:usize,x:i32,y:i32)->[u8;4]{
     };
     if draw{tint(color,if y<6{12}else if y>10{-16}else{0})}else{rgb(bg)}
 }
+// Original material studies. Small tapered blade/dirt clusters and rock
+// fracture motifs are sampled without white-noise checkerboards.
+const TURF:[&str;16]=[
+    "2332233232223322","2343222334322323","2232334232323432","3323232233232322",
+    "4322323234322333","2323432322234232","3232234323322323","2233232232323432",
+    "3322323432323223","2343232233432322","2232323322323432","3234322323232323",
+    "2332233234322322","3223432322323323","4322323233432322","2323234322323432"];
+const EARTH:[&str;16]=[
+    "2222332222232223","2133322232322232","1232232322231322","2232223322322223",
+    "2322322222232232","3232223322133222","2321332232212323","2223222323222232",
+    "3322232322323222","2232322133222232","2322232212322323","2133222232232222",
+    "1232223322321322","2232322232222323","2322233322133222","3232222322212323"];
+const ROCK:[&str;16]=[
+    "2233332222211222","2333222222122222","3322222333222233","2222233332222333",
+    "2222333222223322","2233322221233222","2332222212322222","3222222332222233",
+    "2222333332222333","2233322222223322","2332222212222222","3322222122333222",
+    "2222233323332222","2222333233222222","2223332222221222","2233322222212222"];
+fn motif(a:&[&str;16],x:i32,y:i32,palette:&[Rgb;5])->[u8;4]{
+    rgb(palette[(a[y.rem_euclid(16) as usize].as_bytes()[x.rem_euclid(16) as usize]-b'0') as usize])
+}
+fn turf(x:i32,y:i32)->[u8;4]{motif(&TURF,x,y,&[[43,75,40],[60,92,47],[86,125,55],[101,142,65],[127,155,78]])}
+fn earth(x:i32,y:i32)->[u8;4]{motif(&EARTH,x,y,&[[87,57,42],[102,70,48],[128,89,61],[148,106,69],[173,132,88]])}
+fn rock(x:i32,y:i32)->[u8;4]{motif(&ROCK,x,y,&[[85,89,88],[105,111,108],[130,136,129],[146,151,144],[164,169,157]])}
+fn dune(x:i32,y:i32)->[u8;4]{
+    let f=(x as f32*0.3926991+(y as f32*0.3926991).sin()*1.4).sin();
+    let grain=if h(x,y,455)>0.86{7}else{0};
+    tint([215,194,153],(f*6.0) as i32+grain)
+}
 pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
     let s=tile as u32*37+17;
     match tile {
-        T_GRASS_TOP=>foliage(x,y,s,[60,104,44],[106,154,67],[132,180,83]),
-        T_DIRT=>soil(x,y,s,[124,85,55],[157,116,76]),
+        T_GRASS_TOP=>turf(x,y),
+        T_DIRT=>earth(x,y),
         T_GRASS_SIDE=>{
-            let edge=3+((h(x,1,87)*3.) as i32)+if x%7==3{1}else{0};
-            if y<edge{foliage(x,y,17,[60,104,44],[106,154,67],[132,180,83])}
-            else if y==edge{tint([120,83,54],-17)}
-            else{soil(x,y,91,[124,85,55],[157,116,76])}
+            let edge=[4,5,5,4,3,4,6,6,5,4,3,4,5,4,4,4][x as usize];
+            if y<edge{turf(x,y)}else if y==edge{tint([112,80,53],-13)}else{earth(x,y)}
         }
-        T_STONE=>stone(x,y,s,[124,129,128]),
+        T_STONE=>rock(x,y),
         T_COBBLE=>cobbles(x,y,[116,121,119],s),
-        T_SAND=>soil(x,y,s,[218,195,143],[232,213,167]),
+        T_SAND=>dune(x,y),
         T_LOG_SIDE=>bark(x,y,s,[111,78,49],[70,48,32],[147,108,65]),
         T_LOG_TOP=>rings(x,y,[175,130,79],[90,62,38],[194,153,99]),
-        T_LEAVES=>foliage(x,y,s,[38,76,33],[65,118,46],[105,151,65]),
+        T_LEAVES=>foliage(x,y,s,[46,78,39],[76,111,51],[113,143,68]),
         T_PLANKS=>slats(x,y,[180,137,86],s),
         T_BRICKS=>masonry(x,y,[158,77,59],[98,92,83],8,4,s),
         T_BEDROCK=>cobbles(x,y,[65,72,75],s),
@@ -248,11 +274,9 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
 }
 /// Original stationary, seamless rippled water texture. Low contrast and no temporal phase.
 pub fn water_pixel(x:i32,y:i32)->[u8;4]{
-    let x=x.rem_euclid(16);let y=y.rem_euclid(16);
-    let bend=[0,0,1,2,2,2,1,0,0,-1,-2,-2,-1,-1,0,0][x as usize];
-    let broad=(y+bend).rem_euclid(8);
-    let fine=(x+2*y).rem_euclid(11);
-    let amount=if broad==0 && x.rem_euclid(8)<6 {13} else if broad==1 {4}
-        else if broad==5&&fine<6{-8}else{0};
-    tint([54,132,174],amount)
+    let x=x.rem_euclid(16) as f32*std::f32::consts::TAU/16.0;
+    let y=y.rem_euclid(16) as f32*std::f32::consts::TAU/16.0;
+    let a=(2.0*y+0.8*x.sin()).sin();let b=(2.0*x-y+0.55*(2.0*y).cos()).cos();
+    let shimmer=if a>0.81&&b>0.1{10}else if a< -0.65{-5}else{(a*3.0+b*2.0).round() as i32};
+    tint([64,142,167],shimmer)
 }

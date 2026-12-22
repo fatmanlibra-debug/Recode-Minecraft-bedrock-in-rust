@@ -1,0 +1,9 @@
+# Estuary 0.15 preview
+
+The field inventory now owns nine persistent toolbar assignments. Open BAG, tap a toolbar slot, then pick an item in the 27-cell paged view. Creative has a full library including a water source. Survival shows owned quantities only; newly collected material fills an available slot. Clear slot does not destroy inventory. The recipe book can select a recipe without rearranging the toolbar; MAKE checks ingredients and stations as before. Quantities are still aggregate per material (up to 999), not fully simulated individual split stacks.
+
+Expanse terrain (generator 5) now has a local seven-level fluid simulation. Creative water-source placement and removal, pouring a Water Jar, source-fed waterfalls, supported sideways spread, receding streams, falling sand/gravel, and current-assisted swimming are implemented. Water meshes use shared corner heights and translucent depth-sorted surfaces; texture sampling is static and no animation is introduced. Source-level terrain water remains compatible; fluid states 116–123 are world-only IDs. Natural ocean water is not globally simulated, and old generator editions retain static water behavior. Source regeneration, advanced liquid mixing, physically accurate refraction and full waterlogging are not implemented. Older engines cannot restore saves which include new fluid IDs.
+
+Grass, dirt, stone, sand, foliage and water use revised original material art. The launcher has a compact Play surface, a persistent Play dock in world management, archive APK download options, a pack download link, and a direct link to the project website.
+
+The Android package is com.voxelwild.estuary015, build 23. Install alongside the older preview; a shared release signing key is not available. Back up older worlds before using Restore. API 33/35 checks, core tests and build must pass before publication. A real Galaxy A16 5G has not been measured or certified.

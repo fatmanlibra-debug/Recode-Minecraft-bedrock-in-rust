@@ -123,7 +123,8 @@ pub const T_BEACON_STONE:usize=114;
 pub const T_SILT_BRICK:usize=115;
 pub const T_BASALT_TILE:usize=116;
 pub const TILE_COUNT: usize = 117;
-pub const BLOCK_COUNT: usize = 116;
+pub const BLOCK_COUNT: usize = 116; // selectable item ID range; water states are world-only
+pub const WORLD_BLOCK_COUNT:usize=124;
 pub const PAGE_COUNT: usize = 12;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
@@ -260,6 +261,7 @@ pub enum Block {
     BeaconStone=113,
     SiltBrick=114,
     BasaltTile=115,
+    Flow1=116,Flow2=117,Flow3=118,Flow4=119,Flow5=120,Flow6=121,Flow7=122,FallingWater=123,
 
 
 
@@ -504,25 +506,30 @@ impl Block {
 
 
 
+            116=>Block::Flow1,117=>Block::Flow2,118=>Block::Flow3,119=>Block::Flow4,120=>Block::Flow5,121=>Block::Flow6,122=>Block::Flow7,123=>Block::FallingWater,
             _ => Block::Air,
         }
     }
 
     /// Solid blocks stop the player and hide the faces behind them.
     pub fn is_solid(self) -> bool {
-        !matches!(self, Block::Air | Block::Water) && !self.is_aquatic_plant() && !self.is_crop() && !self.is_item()
+        !matches!(self, Block::Air) && !self.is_water() && !self.is_aquatic_plant() && !self.is_crop() && !self.is_item()
     }
 
     /// Waterlogged flora occupies water without obstructing swimming.
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
     pub fn is_crop(self)->bool {matches!(self,Self::CropShoot|Self::CropYoung|Self::CropRipe)}
-    pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
+    pub fn is_water(self) -> bool { self.water_level().is_some() || self.is_aquatic_plant() }
+    pub fn water_level(self)->Option<u8>{match self{Self::Water=>Some(0),Self::Flow1=>Some(1),Self::Flow2=>Some(2),Self::Flow3=>Some(3),Self::Flow4=>Some(4),Self::Flow5=>Some(5),Self::Flow6=>Some(6),Self::Flow7=>Some(7),Self::FallingWater=>Some(8),_=>None}}
+    pub fn is_flow(self)->bool{self.water_level().is_some_and(|n|n>0)}
+    pub fn from_water_level(n:u8)->Self {match n{0=>Self::Water,1..=8=>Self::from_u8(115+n),_=>Self::Air}}
+    pub fn liquid_height(self)->f32{match self.water_level(){Some(1..=7)=>0.875-self.water_level().unwrap() as f32*0.10,Some(8)=>1.0,_=>0.875}}
     pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest | Self::RawGame | Self::Roast | Self::Hide | Self::Bandage | Self::BerryPreserve) }
-    pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
+    pub fn is_placeable(self) -> bool { !self.is_item() && !self.is_flow() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
     pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone) }
 
     pub fn is_breakable(self) -> bool {
-        !matches!(self, Block::Air | Block::Water | Block::Bedrock)
+        !matches!(self, Block::Air | Block::Water | Block::Bedrock) && !self.is_flow()
     }
 
     pub fn tile(self, face: Face) -> usize {
@@ -543,7 +550,7 @@ impl Block {
             Block::Leaves => T_LEAVES,
             Block::Planks => T_PLANKS,
             Block::Bricks => T_BRICKS,
-            Block::Water => T_WATER,
+            Block::Water|Block::Flow1|Block::Flow2|Block::Flow3|Block::Flow4|Block::Flow5|Block::Flow6|Block::Flow7|Block::FallingWater => T_WATER,
             Block::Bedrock => T_BEDROCK,
             Block::Snow => T_SNOW,
             Block::Coal => T_COAL,
@@ -668,7 +675,8 @@ impl Block {
             Block::Leaves => "Oak Leaves",
             Block::Planks => "Oak Planks",
             Block::Bricks => "Bricks",
-            Block::Water => "Water",
+            Block::Water => "Water source",
+            Block::Flow1|Block::Flow2|Block::Flow3|Block::Flow4|Block::Flow5|Block::Flow6|Block::Flow7|Block::FallingWater=>"Flowing water",
             Block::Bedrock => "Bedrock",
             Block::Snow => "Snow",
             Block::Coal => "Coal Ore",
@@ -856,10 +864,13 @@ fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4
     let n=HUD_TILE;
     if x==0||y==0||x==n-1||y==n-1{return [105,117,112,255]}
     if x==1||y==1||x==n-2||y==n-2{return [37,47,44,255]}
-    let bg=[48,57,53,255];
+    let bg=[46,53,47,255];
+    if b==Block::Air{return bg;}
     if b.is_item() {
         if (7..33).contains(&x)&&(6..32).contains(&y){
-            return texture_pixel(config,b.tile(Face::Side),((x-7)*16/26) as i32,((y-6)*16/26) as i32)
+            let tile=b.tile(Face::Side);
+            let c=texture_pixel(config,tile,((x-7)*16/26) as i32,((y-6)*16/26) as i32);
+            return if config.textures.contains_key(&tile)||c!=[28,39,44,255]{c}else{bg};
         }
         return bg;
     }
@@ -906,6 +917,7 @@ pub struct Atlas {
     pub image: Handle<Image>,
     pub hud_pages: Vec<Handle<Image>>,
     pub hands:Vec<Handle<Image>>,
+    pub icons:Vec<Handle<Image>>,
     pub empty_hand:Handle<Image>,
     pub solid: Handle<StandardMaterial>,
     pub water: Handle<StandardMaterial>,
@@ -917,6 +929,15 @@ fn make_image(data:Vec<u8>,width:usize,height:usize,mips:u32,sampler:ImageSample
     image.texture_descriptor.size=Extent3d{width:width as u32,height:height as u32,depth_or_array_layers:1};
     image.texture_descriptor.format=TextureFormat::Rgba8UnormSrgb;
     image.texture_descriptor.mip_level_count=mips;image.sampler=sampler;image
+}
+pub fn compose_hotbar(config:&crate::launch::LaunchConfig,slots:[Block;9])->Image{
+    let (w,h)=(9*HUD_TILE+8*HUD_GAP,HUD_TILE);
+    let mut pixels=vec![0u8;w*h*4];
+    for (slot,block) in slots.into_iter().enumerate(){for y in 0..HUD_TILE{for x in 0..HUD_TILE{
+        let p=hud_pixel(config,block,x,y);
+        let i=(y*w+slot*(HUD_TILE+HUD_GAP)+x)*4;pixels[i..i+4].copy_from_slice(&p);
+    }}}
+    make_image(pixels,w,h,1,ImageSampler::nearest())
 }
 pub fn setup_atlas(
     mut commands: Commands,
@@ -938,28 +959,20 @@ pub fn setup_atlas(
             }
         }
     }
-    // One immutable precomposed strip per hotbar page. No per-slot image bind groups.
-    let mut hud_pages=Vec::with_capacity(PAGE_COUNT);
-    for page in 0..PAGE_COUNT {
-        let (w,h)=(9*HUD_TILE+8*HUD_GAP,HUD_TILE);
-        let mut pixels=vec![0u8;w*h*4];
-        for (slot,block) in HOTBAR[page*9..page*9+9].iter().enumerate(){
-            for y in 0..HUD_TILE {for x in 0..HUD_TILE {
-                let p=hud_pixel(&config,*block,x,y);
-                let i=(y*w+slot*(HUD_TILE+HUD_GAP)+x)*4;pixels[i..i+4].copy_from_slice(&p);
-            }}
-        }
-        hud_pages.push(images.add(make_image(pixels,w,h,1,ImageSampler::nearest())));
-    }
-    // Precompute the view-model once, independent of the hotbar strip. All
-    // pixels are opaque or transparent; never use temporally changing alpha.
-    let mut hands=Vec::with_capacity(HOTBAR.len());
-    for held in HOTBAR.iter().copied().map(Some).chain(std::iter::once(None)){
+    // One immutable strip for the initial UI, plus precomputed item images.
+    let hud_pages=vec![images.add(compose_hotbar(&config,[Block::Air;9]))];
+    let mut icons=Vec::with_capacity(BLOCK_COUNT);
+    let mut hands=Vec::with_capacity(BLOCK_COUNT);
+    for id in 0..BLOCK_COUNT{
+        let b=Block::from_u8(id as u8);
+        let mut pixels=Vec::with_capacity(HUD_TILE*HUD_TILE*4);
+        for y in 0..HUD_TILE{for x in 0..HUD_TILE{pixels.extend_from_slice(&hud_pixel(&config,b,x,y));}}
+        icons.push(images.add(make_image(pixels,HUD_TILE,HUD_TILE,1,ImageSampler::nearest())));
         let mut pixels=Vec::with_capacity(HAND_SIZE*HAND_SIZE*4);
-        for y in 0..HAND_SIZE{for x in 0..HAND_SIZE{pixels.extend_from_slice(&hand_pixel(&config,held,x,y));}}
+        for y in 0..HAND_SIZE{for x in 0..HAND_SIZE{pixels.extend_from_slice(&hand_pixel(&config,(b!=Block::Air).then_some(b),x,y));}}
         hands.push(images.add(make_image(pixels,HAND_SIZE,HAND_SIZE,1,ImageSampler::nearest())));
     }
-    let empty_hand=hands.pop().expect("empty hand image");
+    let empty_hand=hands[0].clone();
     // Box-filtered mip chain, stored level after level.
     let mut data = level0.clone();
     let (mut w, mut h) = (width, height);
@@ -1035,11 +1048,12 @@ pub fn setup_atlas(
         })));
     let water = materials.add(StandardMaterial {
         base_color_texture:Some(water_texture),
-        alpha_mode: AlphaMode::Opaque,
+        base_color:Color::srgba(0.88,0.97,1.0,0.70),
+        alpha_mode: AlphaMode::Blend,
         unlit: true,
         ..default()
     });
-    commands.insert_resource(Atlas { image, hud_pages, hands, empty_hand, solid, water });
+    commands.insert_resource(Atlas { image, hud_pages, hands, icons, empty_hand, solid, water });
 }
 
 

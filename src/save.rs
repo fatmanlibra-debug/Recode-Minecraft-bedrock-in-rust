@@ -25,6 +25,7 @@ struct SaveData {
     flying: bool,
     edits: Vec<([i32; 3], u8)>,
     #[serde(default)] page: usize,
+    #[serde(default)] hotbar_slots:Option<[u8;9]>,
     #[serde(default)] inventory: [u16; 21],
     #[serde(default = "full_health")] health: f32,
     #[serde(default = "full_health")] hunger: f32,
@@ -49,7 +50,8 @@ pub struct SaveProtection(pub bool);
 fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
     if d.generator>5 {return Err("World requires a newer terrain generator".into());}
-    if d.edits.iter().any(|(p,id)|*id as usize>=BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
+    if d.edits.iter().any(|(p,id)|*id as usize>=crate::blocks::WORLD_BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
+    if d.hotbar_slots.is_some_and(|ids|ids.iter().any(|&id|id as usize>=BLOCK_COUNT)){return Err("Unsupported hotbar item".into());}
     let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
     let mut seen=std::collections::HashSet::new();
     for (pos,slots) in &d.storage {
@@ -141,7 +143,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: s.slot,
             time: if s.time.is_finite() { s.time.rem_euclid(1.0) } else {0.2},
             flying: s.flying && !config.survival,
-            page: s.page.min(PAGE_COUNT-1), inventory, health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
+            page: s.page.min(PAGE_COUNT-1), hotbar_slots:s.hotbar_slots, inventory, health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
             hunger:if s.hunger.is_finite(){s.hunger.clamp(0.0,20.0)}else{20.0},
             equipped:s.equipped.map(Block::from_u8).filter(|&b|inventory[b as usize]>0),
         }
@@ -169,7 +171,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: 0,
             time: 0.2,
             flying: false,
-            page: 0, inventory, health: 20.0,hunger:20.0,equipped:None,
+            page: 0, hotbar_slots:None, inventory, health: 20.0,hunger:20.0,equipped:None,
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -205,6 +207,7 @@ fn write_save(
         flying: p.flying,
         edits: world.all_edits(),
         page: hotbar.page,
+        hotbar_slots:hotbar.slots.map(|s|s.map(|b|b as u8)),
         inventory: hotbar.inventory[..21].try_into().expect("legacy inventory length"),
         inventory_extra: hotbar.inventory[21..39].try_into().expect("Frontier inventory length"),
         inventory_aquatic: hotbar.inventory[39..66].try_into().expect("Tides inventory length"),
@@ -276,5 +279,16 @@ mod migration_tests {
         d.generator=3;d.inventory_aquatic[17]=42;d.inventory_depths[9]=99;d.inventory_islands[17]=88;d.edits.push(([3,15,4],42));
         let d:SaveData=ron::from_str(&ron::to_string(&d).unwrap()).unwrap();
         assert_eq!(d.generator,3);assert_eq!(d.inventory_depths[9],99);assert_eq!(d.inventory_islands[17],88);assert_eq!(d.inventory_aquatic[17],42);assert_eq!(d.edits[1].1,42);
+    }
+}
+
+#[cfg(test)]
+mod estuary_save_tests{
+    use super::*;
+    #[test]fn persistent_flow_and_toolbar_upgrade(){
+        let text="(seed:12,pos:(1.0,64.0,2.0),yaw:0.0,pitch:0.0,slot:3,time:0.2,flying:false,edits:[((1,65,2),116)],generator:5,hotbar_slots:Some((6,3,0,9,0,0,0,0,0)))";
+        let d=parse_world(text).unwrap();assert_eq!(d.edits[0].1,116);assert_eq!(d.hotbar_slots.unwrap()[3],9);
+        let r=ron::to_string(&d).unwrap();assert!(parse_world(&r).is_ok());
+        assert!(parse_world(&text.replace("Some((6,3,0,9","Some((116,3,0,9")).is_err());
     }
 }

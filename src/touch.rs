@@ -62,11 +62,10 @@ pub fn touch_input(
             else if layout.book_nav[2].contains(p){hotbar.recipe_page=(hotbar.recipe_page+1).min(pages-1);}
             Role::Ignore
         }else if hotbar.catalog_open {
-            if let Some(page)=layout.catalog_pages.iter().position(|r|r.contains(p)){hotbar.choose_page(page);info!("ARCHIPELAGO_PAGE {}",page);}
-            else if !layout.catalog.contains(p){hotbar.catalog_open=false;}
+            crate::hud::bag_click(&layout,p,&mut hotbar);
             Role::Ignore
         } else if layout.action.contains(p) {input.action=true;Role::Ignore
-        } else if layout.page.contains(p) { hotbar.catalog_open=true;state.roles.clear();Role::Ignore
+        } else if layout.page.contains(p) { hotbar.catalog_open=true;hotbar.bag_page=0;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
         } else if hotbar.survival && layout.recipe.contains(p) {hotbar.recipe_book=true;hotbar.recipe_page=0;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.eat.contains(p) {input.eat=true;Role::Ignore

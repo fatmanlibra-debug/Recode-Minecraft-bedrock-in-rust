@@ -1,6 +1,6 @@
 //! Infinite voxel world: terrain generation, async chunk streaming, meshing, raycasting.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -47,6 +47,8 @@ pub struct VoxelWorld {
     pub edits: HashMap<IVec2, HashMap<IVec3, Block>>,
     pub storage: HashMap<IVec3, Vec<(u8,u16)>>,
     pub camp: Option<IVec3>,
+    fluid_queue:VecDeque<IVec3>,
+    fluid_pending:HashSet<IVec3>,
 }
 
 #[derive(Resource, Default)]
@@ -499,7 +501,7 @@ impl VoxelWorld {
             noise: OpenSimplex::new(seed),
             chunks: HashMap::new(),
             edits: HashMap::new(),
-            storage: HashMap::new(),camp:None,
+            storage: HashMap::new(),camp:None,fluid_queue:VecDeque::new(),fluid_pending:HashSet::new(),
         }
     }
 
@@ -520,6 +522,7 @@ impl VoxelWorld {
         if !self.chunks.contains_key(&c) {
             let data = generate_chunk(self.seed, c, self.edits.get(&c).cloned(),self.generator);
             self.chunks.insert(c, data);
+            self.resume_fluid(c);
         }
     }
 
@@ -559,6 +562,8 @@ impl VoxelWorld {
         let Some(chunk) = self.chunks.get_mut(&c) else { return Vec::new(); };
         let lx = p.x.rem_euclid(CS);
         let lz = p.z.rem_euclid(CS);
+        let old=chunk[idx(lx,p.y,lz)];
+        if old==b{return Vec::new();}
         chunk[idx(lx, p.y, lz)] = b;
         self.edits.entry(c).or_default().insert(p, b);
         if b!=Block::SupplyCrate {self.storage.remove(&p);}
@@ -581,16 +586,101 @@ impl VoxelWorld {
         let dx=if lx<=halo {-1} else if lx>=CS-1-halo {1} else {0};
         let dz=if lz<=halo {-1} else if lz>=CS-1-halo {1} else {0};
         if dx!=0 && dz!=0 {dirty.push(c+IVec2::new(dx,dz));}
+        if self.generator>=5 {self.wake_fluid(p);}
+        dirty
+    }
+
+    // Only local changed cells are scheduled. Open ocean is never scanned.
+    fn wake_one(&mut self,p:IVec3){
+        if p.y<0||p.y>=self.height_limit()||!self.chunks.contains_key(&chunk_of(p))||self.fluid_pending.len()>=32768{return;}
+        if self.fluid_pending.insert(p){self.fluid_queue.push_back(p);}
+    }
+    fn wake_fluid(&mut self,p:IVec3){
+        for d in [IVec3::ZERO,IVec3::Y,IVec3::NEG_Y,IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z]{self.wake_one(p+d);}
+        // Support edits can change the direction of a neighbouring stream.
+        for d in [IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z]{self.wake_one(p+IVec3::Y+d);}
+    }
+    fn resume_fluid(&mut self,c:IVec2){
+        if self.generator<5{return;}
+        let mut wake=Vec::new();
+        for dz in -1..=1{for dx in -1..=1{
+            let cc=c+IVec2::new(dx,dz);
+            if let Some(edits)=self.edits.get(&cc){for (&p,&b) in edits{
+                // Resume stored flow, sources, or a recently opened wall at a loaded border.
+                if cc==c|| (p.x-c.x*CS).clamp(-1,16)==p.x-c.x*CS&&(p.z-c.y*CS).clamp(-1,16)==p.z-c.y*CS{
+                    if b.is_water()||b==Block::Air||b.is_solid(){wake.push(p);}
+                }
+            }}
+        }}
+        for p in wake{self.wake_fluid(p);}
+    }
+    fn fluid_desired(&self,p:IVec3)->Block{
+        let old=self.get(p);
+        if old!=Block::Air&&!old.is_flow(){return old;}
+        if self.get(p+IVec3::Y).is_water(){return Block::FallingWater;}
+        let mut level=9;
+        for d in [IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z]{
+            let n=p+d;
+            if !self.chunks.contains_key(&chunk_of(n)){continue;}
+            let b=self.get(n);
+            if !b.is_water(){continue;}
+            let down=self.get(n-IVec3::Y);
+            // Falling columns spread only when they encounter support.
+            if !(down.is_solid()||down==Block::Water||down.is_aquatic_plant()){continue;}
+            let source=b.water_level().unwrap_or(0);
+            let strength=if source==8{0}else{source};
+            if strength<7{level=level.min(strength+1);}
+        }
+        Block::from_water_level(level)
+    }
+    fn fluid_step(&mut self,budget:usize)->HashSet<IVec2>{
+        let mut dirty=HashSet::new();
+        let count=self.fluid_queue.len().min(budget);
+        for _ in 0..count{
+            let Some(p)=self.fluid_queue.pop_front()else{break};
+            self.fluid_pending.remove(&p);
+            if !self.chunks.contains_key(&chunk_of(p)){continue;}
+            let current=self.get(p);
+            let below=p-IVec3::Y;
+            if matches!(current,Block::Sand|Block::Gravel)&&p.y>0
+                &&(self.get(below)==Block::Air||self.get(below).water_level().is_some()){
+                dirty.extend(self.set_block(below,current));dirty.extend(self.set_block(p,Block::Air));continue;
+            }
+            let desired=self.fluid_desired(p);
+            if desired!=self.get(p){dirty.extend(self.set_block(p,desired));}
+        }
         dirty
     }
 
     /// Liquid height matches the rendered surface, including waterlogged plants.
     pub fn liquid_surface(&self,p:IVec3)->f32 {
-        if self.get(p+IVec3::Y).is_water() {p.y as f32+1.0}else{p.y as f32+0.875}
+        if self.get(p+IVec3::Y).is_water() {p.y as f32+1.0}else{p.y as f32+self.get(p).liquid_height()}
     }
     pub fn submerged(&self,pos:Vec3)->bool {
         let p=pos.floor().as_ivec3();
-        self.get(p).is_water() && pos.y<self.liquid_surface(p)
+        if !self.get(p).is_water(){return false;}
+        if self.get(p+IVec3::Y).is_water(){return true;}
+        if !self.get(p).is_flow(){return pos.y<self.liquid_surface(p);}
+        let corner=|x:i32,z:i32|{
+            let mut sum=0.;let mut n=0.;
+            for dz in -1..=0{for dx in -1..=0{
+                let q=IVec3::new(x+dx,p.y,z+dz);let b=self.get(q);
+                if b.is_water(){if self.get(q+IVec3::Y).is_water()||b==Block::FallingWater{return 1.0;}
+                    let weight=if b.is_flow(){1.0}else{4.0};sum+=b.liquid_height()*weight;n+=weight;}
+            }}if n>0.{sum/n}else{0.}
+        };
+        let x=pos.x-p.x as f32;let z=pos.z-p.z as f32;
+        let a=corner(p.x,p.z);let b=corner(p.x+1,p.z);let c=corner(p.x,p.z+1);let d=corner(p.x+1,p.z+1);
+        pos.y < p.y as f32+(a*(1.-x)+b*x)*(1.-z)+(c*(1.-x)+d*x)*z
+    }
+    pub fn horizontal_current(&self,pos:Vec3)->Vec2{
+        let p=pos.floor().as_ivec3();
+        if !self.submerged(pos)||!self.get(p).is_flow(){return Vec2::ZERO;}
+        let h=self.get(p).liquid_height();
+        let mut v=Vec2::ZERO;
+        for d in [IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z]{
+            let b=self.get(p+d);if b.is_water(){v+=Vec2::new(d.x as f32,d.z as f32)*(h-b.liquid_height()).max(0.);}
+        }v.clamp_length_max(1.0)*1.8
     }
     /// The first solid block below an uninterrupted water column sets its current.
     /// Bounded to eight cells; barriers, empty cells and unloaded terrain stop flow.
@@ -625,6 +715,7 @@ impl VoxelWorld {
     }
     /// Avoid invisible air pockets when harvesting waterlogged plants or submerged blocks.
     pub fn replacement_after_break(&self,p:IVec3)->Block {
+        if self.generator>=5 && !self.get(p).is_aquatic_plant(){return Block::Air;}
         if self.get(p).is_aquatic_plant() || [IVec3::Y,IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z].iter().any(|d|self.get(p+*d).is_water()) {Block::Water}else{Block::Air}
     }
     pub fn find_reef_start(&self)->Option<Vec3> {
@@ -873,7 +964,7 @@ fn water_vertex_tint(pad:&Padded,x:i32,y:i32,z:i32)->[f32;4]{
     }}
     let shallow=(1.0-depth/12.0).clamp(0.0,1.0);
     // Underlying texture is teal-blue. Deep water darkens red/green while
-    // the shore retains its brighter hue; no alpha blending or changing phase.
+    // the shore retains its brighter hue; no changing texture phase.
     [0.51+0.49*shallow,0.71+0.29*shallow,0.90+0.10*shallow,1.0]
 }
 fn face_uv(face: Face, u: &[i32; 3], cu: i32, cv: i32) -> (f32, f32) {
@@ -968,24 +1059,45 @@ fn append_surface_detail(buf:&mut Buf,pad:&Padded,b:Block,x:i32,y:i32,z:i32){
     }
 }
 
-/// Merge exposed, coplanar liquid tops within each chunk and height plane.
-fn merge_water_tops(pad:&Padded,buf:&mut Buf) {
-    for y in 0..pad.occupied_height {
+/// Each corner samples its four neighbouring cells. Shared corners are identical
+/// across chunk borders; a falling/covered column takes precedence.
+fn liquid_corner(pad:&Padded,x:i32,y:i32,z:i32)->f32{
+    let mut sum=0.0;let mut n=0.0;
+    for dz in -1..=0{for dx in -1..=0{
+        let b=pad.get(x+dx,y,z+dz);
+        if b.is_water(){
+            if pad.get(x+dx,y+1,z+dz).is_water()||b==Block::FallingWater{return 1.0;}
+            let weight=if b.is_flow(){1.0}else{4.0};
+            sum+=b.liquid_height()*weight;n+=weight;
+        }
+    }}
+    if n>0.0{sum/n}else{0.0}
+}
+fn water_top(buf:&mut Buf,pad:&Padded,x:i32,y:i32,z:i32,w:i32,d:i32,sloped:bool){
+    let base=buf.pos.len() as u32;
+    for (vx,vz) in [(x,z),(x,z+d),(x+w,z+d),(x+w,z)]{
+        let h=y as f32+if sloped{liquid_corner(pad,vx,y,vz)}else{0.875};
+        buf.pos.push([vx as f32,h,vz as f32]);buf.nor.push([0.0,1.0,0.0]);
+        buf.uv.push([vx as f32*0.25,vz as f32*0.25]);buf.col.push(water_vertex_tint(pad,vx,y,vz));
+    }
+    buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
+}
+/// Flat ocean surfaces still merge. Only the edges of flowing streams need
+/// individual sloped quads, avoiding a 256-quad ocean regression.
+fn merge_water_tops(pad:&Padded,buf:&mut Buf){
+    for y in 0..pad.occupied_height{
         let mut mask=[false;(CS*CS) as usize];
-        for z in 0..CS{for x in 0..CS {
-            mask[(z*CS+x) as usize]=pad.get(x,y,z).is_water()&&pad.get(x,y+1,z)==Block::Air;
+        for z in 0..CS{for x in 0..CS{
+            if !pad.get(x,y,z).is_water()||pad.get(x,y+1,z)!=Block::Air{continue;}
+            let flat=[(x,z),(x+1,z),(x,z+1),(x+1,z+1)].iter().all(|&(x,z)|(liquid_corner(pad,x,y,z)-0.875).abs()<0.0001);
+            if flat{mask[(z*CS+x) as usize]=true;}else{water_top(buf,pad,x,y,z,1,1,true);}
         }}
-        for z in 0..CS{for x in 0..CS {
+        for z in 0..CS{for x in 0..CS{
             if !mask[(z*CS+x) as usize]{continue;}
             let mut w=1;while x+w<CS&&mask[(z*CS+x+w) as usize]{w+=1;}
             let mut d=1;while z+d<CS&&(0..w).all(|dx|mask[((z+d)*CS+x+dx) as usize]){d+=1;}
             for dz in 0..d{for dx in 0..w{mask[((z+dz)*CS+x+dx) as usize]=false;}}
-            let x0=x as f32;let x1=(x+w) as f32;let z0=z as f32;let z1=(z+d) as f32;let h=y as f32+0.875;
-            let base=buf.pos.len() as u32;
-            for p in [[x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0]] {
-                buf.pos.push(p);buf.nor.push([0.0,1.0,0.0]);buf.uv.push([p[0]*0.25,p[2]*0.25]);buf.col.push(water_vertex_tint(pad,p[0] as i32,y,p[2] as i32));
-            }
-            buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
+            water_top(buf,pad,x,y,z,w,d,false);
         }}
     }
 }
@@ -1036,7 +1148,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                                 + cv * v[a]) as f32;
                         }
                         if is_water && !pad.get(x, y+1, z).is_water() && p[1] > y as f32 + 0.5 {
-                            p[1] -= 0.125;
+                            p[1]=y as f32+liquid_corner(pad,p[0] as i32,y,p[2] as i32);
                         }
                         if !is_water {
                             let su = if *cu == 1 { 1 } else { -1 };
@@ -1123,7 +1235,10 @@ pub fn block_cube_mesh(block: Block) -> Mesh {
 // ---------------------------------------------------------------- raycast
 
 /// Voxel traversal (Amanatides & Woo). Returns the hit block and the face normal.
-pub fn raycast(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<(IVec3, IVec3)> {
+pub fn raycast(world:&VoxelWorld,origin:Vec3,dir:Vec3,max_dist:f32)->Option<(IVec3,IVec3)>{
+    raycast_liquids(world,origin,dir,max_dist,false)
+}
+pub fn raycast_liquids(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32,liquids:bool) -> Option<(IVec3, IVec3)> {
     if !origin.is_finite() || !dir.is_finite() || dir.length_squared()<1e-12 {return None;}
     let mut cell = origin.floor().as_ivec3();
     let step = IVec3::new(
@@ -1146,7 +1261,7 @@ pub fn raycast(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32) -> Op
     let mut t = 0.0;
     while t <= max_dist {
         let b = world.get(cell);
-        if b.is_solid() || b.is_aquatic_plant() || b.is_crop() {
+        if b.is_solid() || b.is_aquatic_plant() || b.is_crop() || (liquids && b.is_water()) {
             return Some((cell, normal));
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {
@@ -1243,6 +1358,7 @@ pub fn stream_chunks(
             let mut data=data;
             if let Some(edits)=world.edits.get(&c) { for (p,b) in edits { if (0..world.height_limit()).contains(&p.y) { data[idx(p.x.rem_euclid(CS),p.y,p.z.rem_euclid(CS))]=*b; } } }
             world.chunks.insert(c, data);
+            world.resume_fluid(c);
         }
     }
 
@@ -1360,6 +1476,12 @@ pub fn stream_chunks(
     for c in stale {
         world.chunks.remove(&c);
     }
+}
+
+pub fn tick_fluid(time:Res<Time>,mut world:ResMut<VoxelWorld>,mut dirty:ResMut<DirtyChunks>,mut timer:Local<f32>){
+    if world.generator<5||world.fluid_queue.is_empty(){return;}
+    *timer+=time.delta_secs().min(0.1);
+    if *timer>=0.15{*timer=0.0;dirty.0.extend(world.fluid_step(128));}
 }
 
 /// Lowers or raises the view distance to keep the frame rate smooth on slower phones.
@@ -1594,5 +1716,52 @@ mod expanse_tests {
         let n=OpenSimplex::new(153);let mut holes=0;
         for y in 4..70{for x in -16..16{for z in -16..16{if expanse_cave(&n,x,y,z,80){holes+=1;}}}}
         assert!(holes>100);assert!(!expanse_cave(&n,0,0,0,80));
+    }
+}
+
+#[cfg(test)]
+mod estuary_tests{
+    use super::*;
+    fn basin()->VoxelWorld{
+        let mut w=VoxelWorld::new(77,5);
+        for c in [IVec2::ZERO,IVec2::X]{
+            let mut data=vec![Block::Air;(CS*CS*EXPANSE_HEIGHT) as usize];
+            for z in 0..CS{for x in 0..CS{data[idx(x,40,z)]=Block::Stone;}}
+            w.chunks.insert(c,data);
+        }
+        w
+    }
+    fn settle(w:&mut VoxelWorld){for _ in 0..500{if w.fluid_queue.is_empty(){return;}w.fluid_step(128);}assert!(w.fluid_queue.is_empty(),"flow queue did not converge");}
+    #[test]fn flow_spreads_across_chunk_seam_and_recedes_after_source_removed(){
+        let mut w=basin();let p=IVec3::new(15,41,8);
+        w.set_block(p,Block::Water);settle(&mut w);
+        assert_eq!(w.get(p+IVec3::X),Block::Flow1);
+        assert_eq!(w.get(p+IVec3::X*7),Block::Flow7);
+        assert_eq!(w.get(p+IVec3::X*8),Block::Air);
+        let a=Padded::build(&w,IVec2::ZERO);let b=Padded::build(&w,IVec2::X);
+        assert_eq!(liquid_corner(&a,16,41,8),liquid_corner(&b,0,41,8));
+        assert!(w.get(p+IVec3::X*7).liquid_height()<w.get(p).liquid_height());
+        let state=w.all_edits();assert!(state.iter().any(|(_,id)|*id>=116));
+        w.set_block(p,Block::Air);settle(&mut w);
+        assert_eq!(w.get(p+IVec3::X*7),Block::Air);
+        assert_eq!(w.get(p),Block::Air);
+    }
+    #[test]fn waterfall_falls_then_spreads_and_gravel_drops_on_support(){
+        let mut w=basin();let p=IVec3::new(8,45,8);
+        w.set_block(p,Block::Water);settle(&mut w);
+        assert_eq!(w.get(p-IVec3::Y),Block::FallingWater);
+        assert_eq!(w.get(IVec3::new(9,41,8)),Block::Flow1);
+        assert_eq!(w.get(p+IVec3::X),Block::Air);
+        w.set_block(p,Block::Air);settle(&mut w);
+        assert_eq!(w.get(p-IVec3::Y),Block::Air);
+        let sand=IVec3::new(5,46,3);w.set_block(sand,Block::Gravel);settle(&mut w);
+        assert_eq!(w.get(sand),Block::Air);assert_eq!(w.get(IVec3::new(5,41,3)),Block::Gravel);
+    }
+    #[test]fn fluid_states_are_not_inventory_blocks(){
+        for n in 1..=8{
+            let b=Block::from_water_level(n);
+            assert_eq!(b.water_level(),Some(n));assert!(b.is_water()&&!b.is_solid()&&!b.is_placeable()&&!b.is_breakable());
+            assert_eq!(Block::from_u8(b as u8),b);
+        }
     }
 }

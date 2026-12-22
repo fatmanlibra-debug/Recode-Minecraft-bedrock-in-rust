@@ -47,7 +47,7 @@ public final class LauncherActivity extends Activity {
     private int activeTab=0;
     private static final String LEGACY_PACKAGE="com.voxelwild.legacy06";
     private static final String LEGACY="https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6";
-    private static final int INK=0xff101e22, PANEL=0xff1c3033, EDGE=0xff385354, TEXT=0xffeef3ed, MUTED=0xffb0c7c3, ACCENT=0xffaad5ae;
+    private static final int INK=0xff141b19, PANEL=0xff222c26, EDGE=0xff39473d, TEXT=0xffe6e5db, MUTED=0xffa9b0a5, ACCENT=0xffc9e09d;
     private static final String[] GENERATIONS={"Classic","Frontier","Tides","Depths","Archipelago","Expanse"};
     private static final String TIDES_RELEASE=RELEASES+"/tag/voxelwild-tides-isolated-0.8";
     private static final String FRONTIER_RELEASE=RELEASES+"/tag/voxelwild-build-61";
@@ -85,7 +85,7 @@ public final class LauncherActivity extends Activity {
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private GradientDrawable background(int color,int stroke,int radius){
-        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(Math.min(radius,4)));
         if(stroke!=0)d.setStroke(dp(1),stroke);return d;
     }
     private TextView label(String text,int sp){
@@ -111,7 +111,7 @@ public final class LauncherActivity extends Activity {
         EditText v=new EditText(this);v.setSingleLine();v.setHint(hint);v.setTextColor(TEXT);v.setHintTextColor(MUTED);v.setMinimumHeight(dp(48));v.setBackgroundTintList(ColorStateList.valueOf(EDGE));root.addView(v);return v;
     }
     private Button button(LinearLayout root,String text,View.OnClickListener listener){
-        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(TEXT);b.setTextSize(15);b.setBackground(background(0xff28343e,EDGE,7));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(listener);
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(TEXT);b.setTextSize(15);b.setBackground(background(0xff2d3930,EDGE,4));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(listener);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,0);root.addView(b,lp);return b;
     }
     private void primary(Button b){b.setBackground(background(ACCENT,0,7));b.setTextColor(INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}
@@ -123,11 +123,11 @@ public final class LauncherActivity extends Activity {
         worldsPage.setVisibility(tab==1?View.VISIBLE:View.GONE);
         lockerPage.setVisibility(tab==2?View.VISIBLE:View.GONE);
         versionsPage.setVisibility(tab==3?View.VISIBLE:View.GONE);
-        launchDock.setVisibility(tab==0?View.VISIBLE:View.GONE);
+        launchDock.setVisibility(tab==0||tab==1?View.VISIBLE:View.GONE);
         Button[] tabs={playTab,worldsTab,lockerTab,versionsTab};
         for(int i=0;i<tabs.length;i++){
             tabs[i].setTextColor(i==tab?ACCENT:MUTED);
-            tabs[i].setBackground(background(i==tab?0xff30353b:INK,i==tab?ACCENT:0,7));
+            tabs[i].setBackground(background(i==tab?PANEL:INK,i==tab?ACCENT:0,4));
         }
         if(tab==1)refreshWorldList();
         if(tab==2)refreshLocker();
@@ -136,7 +136,7 @@ public final class LauncherActivity extends Activity {
     }
     private String installedVersion() {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(Exception ignored){return "0.14.0";}
+        catch(Exception ignored){return "0.15.0";}
     }
     private TextView muted(LinearLayout root,String copy,int size){
         TextView v=label(copy,size);v.setTextColor(MUTED);root.addView(v);return v;
@@ -152,12 +152,12 @@ public final class LauncherActivity extends Activity {
         GradientDrawable fade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x10000000,0x30000000,0xee101820});
         shade.setBackground(fade);frame.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout copy=vertical();copy.setPadding(dp(16),dp(14),dp(16),dp(15));
-        TextView kicker=label("VERSION 0.14",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
-        TextView headline=heading(copy,"Expanse",30);headline.setPadding(0,dp(1),0,dp(2));
-        TextView sub=label("Beyond the coast lies a wider world.",14);sub.setTextColor(TEXT);copy.addView(sub);
+        TextView kicker=label("ESTUARY  /  0.15",12);kicker.setLetterSpacing(0.10f);kicker.setTextColor(ACCENT);copy.addView(kicker);
+        TextView headline=heading(copy,"Estuary",34);headline.setPadding(0,dp(1),0,dp(2));
+        TextView sub=label("A wider world, shaped by water.",14);sub.setTextColor(TEXT);copy.addView(sub);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         frame.addView(copy,pos);
-        root.addView(frame,new LinearLayout.LayoutParams(-1,dp(176)));
+        root.addView(frame,new LinearLayout.LayoutParams(-1,dp(164)));
     }
     private void compact(Button b){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(2),dp(8),dp(2),0);
@@ -206,7 +206,8 @@ public final class LauncherActivity extends Activity {
                 status.setText("Selected "+name.getText());
             });
             b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-            if(i==current){b.setTextColor(ACCENT);b.setBackground(background(PANEL,ACCENT,7));}
+            if(i==current){b.setTextColor(ACCENT);b.setBackground(background(PANEL,ACCENT,4));}
+            b.setMinHeight(dp(52));
         }
     }
     private String[] worldLabels(){
@@ -242,7 +243,7 @@ public final class LauncherActivity extends Activity {
         brand.addView(mark,new LinearLayout.LayoutParams(dp(38),dp(38)));
         LinearLayout wordmark=vertical();wordmark.setPadding(dp(10),0,0,0);
         TextView title=heading(wordmark,"VOXELWILD",19);title.setPadding(0,0,0,0);title.setLetterSpacing(0.09f);
-        muted(wordmark,"Launcher  /  "+installedVersion(),12);brand.addView(wordmark,new LinearLayout.LayoutParams(0,-2,1));
+        muted(wordmark,"Estuary  /  "+installedVersion(),13);brand.addView(wordmark,new LinearLayout.LayoutParams(0,-2,1));
         TextView platform=label("ANDROID",10);platform.setLetterSpacing(0.06f);platform.setTextColor(MUTED);brand.addView(platform);
         outer.addView(brand,new LinearLayout.LayoutParams(-1,dp(54)));
 
@@ -279,15 +280,16 @@ public final class LauncherActivity extends Activity {
             if(locked()){status.setText("Choose an unused slot for a reef expedition.");return;}
             generation.setSelection(5);modes.setSelection(1);launch(true);
         });
-        LinearLayout notes=card(playPage);heading(notes,"What's new",18);
-        muted(notes,"192-block worlds • deeper oceans • river valleys • cave lighting • land wildlife • recipe book",14);
-        button(notes,"View release history",v->showTab(3));
-        LinearLayout guide=card(playPage);heading(guide,"Expanse field guide",18);
-        muted(guide,"Choose Expanse for the taller world. CRAFTS lists recipes you can make and their missing ingredients. Select a recipe, then MAKE. Beacon Stones and lanterns illuminate caverns. Reedrunners and mossbacks roam above ground.",14);
-        muted(guide,"Open BLOCKS, then Homestead. Craft a cultivator at the bench; USE on grass or dirt to till, then USE Sungrain Seeds. Crops need daylight and water within four blocks. Hold to harvest.",14);
-        muted(guide,"Supply Crate: aim at the crate, select an item, then USE to store up to ten; MAKE retrieves it. Empty the crate before breaking it. USE a vest to equip it. USE a Camp Mat to set respawn.",14);
+        LinearLayout notes=card(playPage);heading(notes,"Estuary 0.15",18);
+        muted(notes,"Field inventory • customizable toolbar • flowing water • gravity blocks • new original surface art",14);
+        LinearLayout links=new LinearLayout(this);links.setOrientation(LinearLayout.HORIZONTAL);notes.addView(links);
+        compact(button(links,"Release history",v->showTab(3)));
+        compact(button(links,"Website",v->browse("https://voxelwild.evenhoneydew4.chatgpt.site")));
+        button(playPage,"Controls & field guide",v->new AlertDialog.Builder(this).setTitle("Field guide")
+            .setMessage("BAG opens the item grid. Select a toolbar slot, then tap an item to assign it. Survival shows supplies you own. CRAFTS opens recipes; MAKE crafts the chosen recipe near the required station. A water jar can pour a source with placement; USE still captures fish. In Creative, select Water source from the last inventory page, tap to place and hold to remove. Flow and gravity are active in Expanse terrain. Export worlds before switching editions.")
+            .setPositiveButton("Close",null).show());
 
-        heading(worldsPage,"My worlds",24);muted(worldsPage,"Six independent saves. Select a world, then play or change its settings.",14);
+        heading(worldsPage,"Your worlds",26);muted(worldsPage,"Select a save to continue. Settings below apply only to that world.",14);
         primary(button(worldsPage,"Create new world",v->quickWorld()));
         worldList=vertical();worldsPage.addView(worldList);
         LinearLayout settings=card(worldsPage);heading(settings,"World settings",18);
@@ -305,9 +307,10 @@ public final class LauncherActivity extends Activity {
         muted(backup,"Restore exported worlds into an unused slot without overwriting the source.",14);
         button(backup,"Export world backup",v->exportWorld());button(backup,"Restore into empty world",v->restoreWorld());
 
-        heading(lockerPage,"Pack library",25);packSummary=muted(lockerPage,"",13);
+        heading(lockerPage,"Your locker",26);packSummary=muted(lockerPage,"",13);
         primary(button(lockerPage,"Import behavior or resource pack",v->openPack()));
-        muted(lockerPage,"Local catalog • Select Install & activate to use a pack in this world. Imported packs support recipes and original or user-supplied block textures.",13);
+        muted(lockerPage,"Install & activate applies a built-in pack immediately to the selected world. Imports support validated recipes and textures.",14);
+        button(lockerPage,"Browse project pack downloads",v->browse("https://voxelwild.evenhoneydew4.chatgpt.site/#packs"));
         packSearch=field(lockerPage,"Search packs");
         packSearch.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -323,9 +326,10 @@ public final class LauncherActivity extends Activity {
 
         heading(versionsPage,"Installations",25);
         primary(button(versionsPage,"Check for releases",v->versionManager()));
-        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Expanse "+installedVersion(),19);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Estuary "+installedVersion(),19);
         muted(currentCard,"Current edition • Six terrain editions built in. Your older APKs can remain alongside this one.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Expanse 0.14.0","com.voxelwild.expanse014",RELEASES+"/tag/voxelwild-expanse-0.14.0-1","Previous engine; 192-block worlds and recipe book.");
         editionCard(versionsPage,"Homestead 0.13.0","com.voxelwild.homestead013",RELEASES+"/tag/voxelwild-homestead-0.13.0-2","Farming, crates and camping. Original terrain remains available.");
         editionCard(versionsPage,"Archipelago 0.12.0","com.voxelwild.archipelago012",RELEASES+"/tag/voxelwild-archipelago-0.12.0-1","Previous island edition; back up worlds before returning.");
         editionCard(versionsPage,"Meadow 0.11.0","com.voxelwild.meadow011",RELEASES+"/tag/voxelwild-meadow-0.11.0-2","Previous visual edition; transfer worlds using backup and restore.");
@@ -371,6 +375,13 @@ public final class LauncherActivity extends Activity {
             primary(button(c,"Open installed edition",v->{Intent i=getPackageManager().getLaunchIntentForPackage(pkg);if(i!=null)startActivity(i);else status.setText("Installed edition has no launcher.");}));
         }else{
             muted(c,"Not installed · separate app",13);
+            String asset=null;
+            if(pkg.equals("com.voxelwild.expanse014"))asset="voxelwild-expanse-0.14.0.apk";
+            else if(pkg.equals("com.voxelwild.homestead013"))asset="voxelwild-homestead-0.13.0.apk";
+            else if(pkg.equals("com.voxelwild.archipelago012"))asset="voxelwild-archipelago-0.12.0.apk";
+            else if(pkg.equals("com.voxelwild.meadow011"))asset="voxelwild-meadow-0.11.0.apk";
+            else if(pkg.equals("com.voxelwild.horizon010"))asset="voxelwild-horizon-0.10.0.apk";
+            if(asset!=null){final String url=page.replace("/tag/","/download/")+"/"+asset;primary(button(c,"Download APK",v->new AlertDialog.Builder(this).setTitle("Install separate edition").setMessage("Android will require confirmation. Keep existing apps and back up your worlds.").setPositiveButton("Download",(d,w)->browse(url)).setNegativeButton("Cancel",null).show()));}
             button(c,"Open release notes",v->browse(page));
         }
     }
@@ -411,7 +422,7 @@ public final class LauncherActivity extends Activity {
             if(filter==2&&!"resource".equals(type)&&!"combined".equals(type))continue;
             if(filter==3&&!on)continue;
             visible++;
-            LinearLayout c=card(packList);heading(c,p.optString("name"),18);
+            LinearLayout c=card(packList);heading(c,p.optString("name"),17);
             TextView tag=label((p.optBoolean("builtin")?"Built-in • ":"Imported • ")+type+(on?" • Active":""),14);tag.setTextColor(ACCENT);c.addView(tag);
             String info=p.optInt("palette",0)>0?"Original texture palette. Only one palette can be active; custom block textures can override it.":recipesOf(p).length()+" recipes · "+texturesOf(p).length()+" texture tiles";
             c.addView(label(info,15));
@@ -484,7 +495,7 @@ public final class LauncherActivity extends Activity {
                 connection=(java.net.HttpURLConnection)new java.net.URL(API).openConnection();
                 connection.setConnectTimeout(8000);connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept","application/vnd.github+json");
-                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.14");
+                connection.setRequestProperty("User-Agent","Voxelwild-Launcher/0.15");
                 if(connection.getResponseCode()!=200)throw new IOException("GitHub returned "+connection.getResponseCode());
                 JSONArray releases;
                 try(InputStream input=connection.getInputStream()){releases=new JSONArray(new String(limitedRead(input,1024*1024),StandardCharsets.UTF_8));}

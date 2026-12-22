@@ -86,9 +86,11 @@ fn main() {
                 wildlife::tick,
                 player::block_interaction,
                 homestead::growth,
+                world::tick_fluid,
                 world::stream_chunks,
                 sky::update_sky,
                 hud::update_hud,
+                hud::update_item_images,
             )
                 .chain(),
         )
