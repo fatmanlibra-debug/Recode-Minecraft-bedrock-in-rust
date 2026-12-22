@@ -13,7 +13,10 @@ fn deposit(h:&mut Hotbar,slots:&mut Vec<(u8,u16)>,b:Block)->u16{
     let old=slots.iter().position(|&(id,_)|id==b as u8);
     if old.is_none()&&slots.len()>=STORAGE_TYPES{return 0}
     let count=old.map(|i|slots[i].1).unwrap_or(0);
-    let n=h.count(b).min(TRANSFER).min(STORAGE_STACK.saturating_sub(count));
+    // Worn active tool remains with its owner; only unused spare tools may be stored.
+    let damaged=h.durability(b).is_some_and(|(left,max)|left<max);
+    let available=h.count(b).saturating_sub(damaged as u16);
+    let n=available.min(TRANSFER).min(STORAGE_STACK.saturating_sub(count));
     if n==0{return 0}
     h.inventory[b as usize]-=n;
     if h.count(b)==0&&h.equipped==Some(b){h.equipped=None;}
@@ -128,7 +131,7 @@ pub fn interact(mut input:ResMut<PlayerInput>,mut h:ResMut<Hotbar>,selection:Res
     if selected==Block::Hoe{
         input.action=false;
         if h.has_selected(Block::Hoe)&&matches!(target,Block::Grass|Block::Dirt)&&world.get(pos+IVec3::Y)==Block::Air{
-            dirty.0.extend(world.set_block(pos,Block::TilledEarth));notify(&mut h,"Tilled earth. Plant sungrain with USE.");
+            dirty.0.extend(world.set_block(pos,Block::TilledEarth));h.wear(Block::Hoe);notify(&mut h,"Tilled earth. Plant sungrain with USE.");
         }else{notify(&mut h,"Aim the cultivator at exposed grass or dirt.")}
     }else if selected==Block::SeedPouch{
         input.action=false;

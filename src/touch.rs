@@ -55,13 +55,7 @@ pub fn touch_input(
         let p = t.position();
         let stick_taken = state.roles.values().any(|r| matches!(r, Role::Stick(_)));
         let role = if hotbar.recipe_book {
-            let rows=hotbar.book_recipes();let pages=rows.len().div_ceil(6).max(1);
-            hotbar.recipe_page=hotbar.recipe_page.min(pages-1);
-            if let Some(i)=layout.book_rows.iter().position(|r|r.contains(p)){
-                if let Some(r)=rows.get(hotbar.recipe_page*6+i){hotbar.choose_recipe(*r);info!("EXPANSE_RECIPE {}",r.output);}
-            }else if layout.book_nav[0].contains(p){hotbar.recipe_page=hotbar.recipe_page.saturating_sub(1);}
-            else if layout.book_nav[1].contains(p)||!layout.book.contains(p){hotbar.recipe_book=false;}
-            else if layout.book_nav[2].contains(p){hotbar.recipe_page=(hotbar.recipe_page+1).min(pages-1);}
+            crate::hud::book_click(&layout,p,&mut hotbar);
             Role::Ignore
         }else if hotbar.catalog_open {
             crate::hud::bag_click(&layout,p,&mut hotbar);
@@ -69,9 +63,9 @@ pub fn touch_input(
         } else if layout.mine.height()>=24.0 && layout.mine.contains(p) {input.break_=true;info!("HARBOR_MINE");Role::Mine{last:now}
         } else if layout.build.height()>=24.0 && layout.build.contains(p) {input.place=true;info!("HARBOR_BUILD");Role::Build
         } else if layout.action.contains(p) {input.action=true;Role::Ignore
-        } else if layout.page.contains(p) { hotbar.catalog_open=true;hotbar.bag_page=0;state.roles.clear();Role::Ignore
+        } else if layout.page.contains(p) { hotbar.catalog_open=true;hotbar.bag_page=0;hotbar.bag_filter=0;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.craft.contains(p) { input.craft = true; Role::Ignore
-        } else if hotbar.survival && layout.recipe.contains(p) {hotbar.recipe_book=true;hotbar.recipe_page=0;state.roles.clear();Role::Ignore
+        } else if hotbar.survival && layout.recipe.contains(p) {hotbar.recipe_book=true;hotbar.recipe_page=0;hotbar.recipe_filter=false;state.roles.clear();Role::Ignore
         } else if hotbar.survival && layout.eat.contains(p) {input.eat=true;Role::Ignore
         } else if layout.jump.contains(p) {
             Role::Jump

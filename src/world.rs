@@ -1210,6 +1210,45 @@ fn merge_water_tops(pad:&Padded,buf:&mut Buf){
     }
 }
 
+/// Emit only the exposed face rectangles of a partial voxel. At touching
+/// cell boundaries subtract the adjacent solid's projected bounds, so
+/// identical slabs merge visually without overlapping coplanar geometry.
+fn append_shape(buf:&mut Buf,pad:&Padded,b:Block,x:i32,y:i32,z:i32,lo:[f32;3],hi:[f32;3]){
+    let cell=[x,y,z];
+    for (n,u,v,face,shade) in FACES.iter(){
+        let a=n.iter().position(|&d|d!=0).unwrap();let ia=u.iter().position(|&d|d!=0).unwrap();let ib=v.iter().position(|&d|d!=0).unwrap();
+        let plane=if n[a]>0{hi[a]}else{lo[a]};
+        let contact=if n[a]>0{plane==1.0}else{plane==0.0};
+        let mut rects=vec![[lo[ia],lo[ib],hi[ia],hi[ib]]];
+        if contact{
+            let nb=pad.get(x+n[0],y+n[1],z+n[2]);
+            if nb.is_solid(){
+                let (nl,nh)=nb.shape().unwrap_or(([0.;3],[1.;3]));
+                let touches=if n[a]>0{nl[a]==0.0}else{nh[a]==1.0};
+                if touches{
+                    let ix0=lo[ia].max(nl[ia]);let iy0=lo[ib].max(nl[ib]);let ix1=hi[ia].min(nh[ia]);let iy1=hi[ib].min(nh[ib]);
+                    if ix0<ix1&&iy0<iy1{
+                        rects=vec![[lo[ia],lo[ib],ix0,hi[ib]],[ix1,lo[ib],hi[ia],hi[ib]],[ix0,lo[ib],ix1,iy0],[ix0,iy1,ix1,hi[ib]]];
+                    }
+                }
+            }
+        }
+        let sky=pad.sky(x+n[0],y+n[1],z+n[2]).max(pad.block_light(x+n[0],y+n[1],z+n[2]));
+        for [u0,v0,u1,v1] in rects{
+            if u1-u0<0.0001||v1-v0<0.0001{continue;}
+            let base=buf.pos.len() as u32;
+            for (cu,cv) in CORNERS{
+                let uu=if cu==0{u0}else{u1};let vv=if cv==0{v0}else{v1};
+                let mut p=[0.;3]; p[a]=cell[a] as f32+plane;p[ia]=cell[ia] as f32+uu;p[ib]=cell[ib] as f32+vv;
+                let (tx,ty)=if *face==Face::Side{if u[1]==1{(vv,1.-uu)}else{(uu,1.-vv)}}else{(uu,vv)};
+                let light=shade*sky.max(0.35);
+                buf.pos.push(p);buf.nor.push([n[0] as f32,n[1] as f32,n[2] as f32]);buf.uv.push(tile_uv(b.tile(*face),tx,ty));buf.col.push([light,light,light,1.]);
+            }
+            buf.idx.extend([base,base+1,base+2,base,base+2,base+3]);
+        }
+    }
+}
+
 pub fn mesh_padded(pad: &Padded) -> MeshPair {
     let mut solid = Buf::new();
     let mut water = Buf::new();
@@ -1223,6 +1262,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                     continue;
                 }
                 if b.is_item(){continue;}
+                if let Some((lo,hi))=b.shape(){append_shape(&mut solid,pad,b,x,y,z,lo,hi);continue;}
                 if b.is_crop(){append_plant(&mut solid,b,x,y,z);continue;}
                 if b.is_aquatic_plant(){append_plant(&mut solid,b,x,y,z);}
                 append_surface_detail(&mut solid,pad,b,x,y,z);
@@ -1234,7 +1274,7 @@ pub fn mesh_padded(pad: &Padded) -> MeshPair {
                 for (n, u, v, face, shade) in FACES.iter() {
                     if is_water && *face==Face::Top {continue;}
                     let nb = pad.get(x + n[0], y + n[1], z + n[2]);
-                    let visible = if is_water { nb == Block::Air } else { !nb.is_solid() };
+                    let visible = if is_water { nb == Block::Air } else { !nb.is_full_solid() };
                     if !visible {
                         continue;
                     }
@@ -1343,12 +1383,26 @@ pub fn block_cube_mesh(block: Block) -> Mesh {
 
 // ---------------------------------------------------------------- raycast
 
+/// Ray versus an actual axis-aligned partial block, not the enclosing voxel.
+fn ray_shape(origin:Vec3,dir:Vec3,cell:IVec3,lo:[f32;3],hi:[f32;3])->Option<(f32,IVec3)>{
+    let o=origin-cell.as_vec3();let mut entry=0.0f32;let mut exit=f32::INFINITY;let mut face=IVec3::ZERO;
+    for a in 0..3{
+        if dir[a].abs()<1e-8{if o[a]<lo[a]||o[a]>hi[a]{return None;}continue;}
+        let a0=(lo[a]-o[a])/dir[a];let a1=(hi[a]-o[a])/dir[a];
+        let near=a0.min(a1);let far=a0.max(a1);
+        if near>entry{entry=near;face=IVec3::ZERO;face[a]=if dir[a]>0.{-1}else{1};}
+        exit=exit.min(far);
+        if exit<entry{return None;}
+    }
+    Some((entry,face))
+}
 /// Voxel traversal (Amanatides & Woo). Returns the hit block and the face normal.
 pub fn raycast(world:&VoxelWorld,origin:Vec3,dir:Vec3,max_dist:f32)->Option<(IVec3,IVec3)>{
     raycast_liquids(world,origin,dir,max_dist,false)
 }
 pub fn raycast_liquids(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f32,liquids:bool) -> Option<(IVec3, IVec3)> {
     if !origin.is_finite() || !dir.is_finite() || dir.length_squared()<1e-12 {return None;}
+    let dir=dir.normalize();
     let mut cell = origin.floor().as_ivec3();
     let step = IVec3::new(
         if dir.x >= 0.0 { 1 } else { -1 },
@@ -1370,7 +1424,11 @@ pub fn raycast_liquids(world: &VoxelWorld, origin: Vec3, dir: Vec3, max_dist: f3
     let mut t = 0.0;
     while t <= max_dist {
         let b = world.get(cell);
-        if b.is_solid() || b.is_aquatic_plant() || b.is_crop() || (liquids && b.is_water()) {
+        if let Some((lo,hi))=b.shape(){
+            if let Some((distance,face))=ray_shape(origin,dir,cell,lo,hi){
+                if distance<=max_dist&&distance>=t-0.0001{return Some((cell,face));}
+            }
+        }else if b.is_solid() || b.is_aquatic_plant() || b.is_crop() || (liquids && b.is_water()) {
             return Some((cell, normal));
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {
@@ -1938,5 +1996,33 @@ mod deepwater_tests {
         assert_eq!(a,generate_chunk(seed,c,None,7));
         let dive=w.find_deep_start().expect("deep water near coast");
         assert_eq!(DEEPWATER_SEA as f32-dive.y,32.0);
+    }
+}
+
+#[cfg(test)]
+mod shape_tests{
+    use super::*;
+    #[test]
+    fn rays_pass_over_half_blocks_and_hit_only_actual_faces(){
+        let mut world=VoxelWorld::new(1,7);
+        world.chunks.insert(IVec2::ZERO,vec![Block::Air;(CS*CS*DEEPWATER_HEIGHT) as usize]);
+        let p=IVec3::new(3,10,3);
+        world.set_block(p,Block::OakSlab);world.set_block(p+IVec3::X*2,Block::Stone);
+        assert_eq!(raycast(&world,Vec3::new(1.5,10.8,3.5),Vec3::X,6.).unwrap().0,p+IVec3::X*2);
+        assert_eq!(raycast(&world,Vec3::new(1.5,10.25,3.5),Vec3::X,6.).unwrap(),(p,IVec3::NEG_X));
+        assert_eq!(raycast(&world,Vec3::new(3.5,12.,3.5),Vec3::NEG_Y,6.).unwrap(),(p,IVec3::Y));
+        let post=p+IVec3::Z;world.set_block(post,Block::TimberPost);
+        assert!(raycast(&world,Vec3::new(1.,10.8,4.05),Vec3::X,6.).is_none());
+        assert_eq!(raycast(&world,Vec3::new(1.,10.8,4.5),Vec3::X,6.).unwrap().0,post);
+    }
+    #[test]fn paired_slabs_omit_shared_faces(){
+        let mut world=VoxelWorld::new(1,7);
+        world.chunks.insert(IVec2::ZERO,vec![Block::Air;(CS*CS*DEEPWATER_HEIGHT) as usize]);
+        let p=IVec3::new(4,12,4);world.set_block(p,Block::OakSlab);world.set_block(p+IVec3::X,Block::OakSlab);
+        let pad=Padded::build(&world,IVec2::ZERO);
+        let (lo,hi)=Block::OakSlab.shape().unwrap();let mut buf=Buf::new();
+        append_shape(&mut buf,&pad,Block::OakSlab,4,12,4,lo,hi);
+        assert_eq!(buf.pos.len(),20);
+        assert!(buf.pos.iter().all(|p|p[1]>=12.&&p[1]<=12.5));
     }
 }

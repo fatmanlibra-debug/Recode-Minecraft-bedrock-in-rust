@@ -3,13 +3,13 @@ plugins {
 }
 
 // QA is intentionally isolated. Stable builds require an owner-managed signing key.
-def appId = providers.gradleProperty('voxelwildApplicationId').getOrElse('com.voxelwild.deepwater018')
-def allowedIds = ['com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.estuary015','com.voxelwild.expanse014','com.voxelwild.homestead013','com.voxelwild.archipelago012','com.voxelwild.meadow011','com.voxelwild.horizon010','com.voxelwild.clearwater09','com.voxelwild.mobile.qa','com.voxelwild.mobile','com.voxelwild.game','com.voxelwild.tides08','com.voxelwild.depthspreview']
+def appId = providers.gradleProperty('voxelwildApplicationId').getOrElse('com.voxelwild.trailcraft019')
+def allowedIds = ['com.voxelwild.trailcraft019','com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.estuary015','com.voxelwild.expanse014','com.voxelwild.homestead013','com.voxelwild.archipelago012','com.voxelwild.meadow011','com.voxelwild.horizon010','com.voxelwild.clearwater09','com.voxelwild.mobile.qa','com.voxelwild.mobile','com.voxelwild.game','com.voxelwild.tides08','com.voxelwild.depthspreview']
 if (!allowedIds.contains(appId)) throw new GradleException("Unrecognized Voxelwild package ID")
-def stable = !['com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.mobile.qa','com.voxelwild.clearwater09','com.voxelwild.horizon010','com.voxelwild.meadow011','com.voxelwild.archipelago012','com.voxelwild.homestead013','com.voxelwild.expanse014','com.voxelwild.estuary015'].contains(appId)
-def code = providers.gradleProperty('voxelwildVersionCode').getOrElse('29').toInteger()
+def stable = !['com.voxelwild.trailcraft019','com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.mobile.qa','com.voxelwild.clearwater09','com.voxelwild.horizon010','com.voxelwild.meadow011','com.voxelwild.archipelago012','com.voxelwild.homestead013','com.voxelwild.expanse014','com.voxelwild.estuary015'].contains(appId)
+def code = providers.gradleProperty('voxelwildVersionCode').getOrElse('31').toInteger()
 if (code < 8 || code > 2100000000) throw new GradleException("Invalid version code")
-def name = providers.gradleProperty('voxelwildVersionName').getOrElse('0.18.0')
+def name = providers.gradleProperty('voxelwildVersionName').getOrElse('0.19.0')
 def keyPath = System.getenv('VOXELWILD_KEYSTORE_PATH')
 def storePass = System.getenv('VOXELWILD_KEYSTORE_PASSWORD')
 def releaseAlias = System.getenv('VOXELWILD_KEY_ALIAS') ?: 'voxelwild'
@@ -40,7 +40,7 @@ android {
 
     defaultConfig {
         applicationId appId
-        manifestPlaceholders = [voxelwildLabel: stable ? 'Voxelwild Mobile' : (appId == 'com.voxelwild.deepwater018' ? 'Voxelwild Deepwater' : appId == 'com.voxelwild.harbor017' ? 'Voxelwild Harbor' : appId == 'com.voxelwild.atelier016' ? 'Voxelwild Atelier' : appId == 'com.voxelwild.estuary015' ? 'Voxelwild Estuary' : appId == 'com.voxelwild.expanse014' ? 'Voxelwild Expanse' : appId == 'com.voxelwild.homestead013' ? 'Voxelwild Homestead' : appId == 'com.voxelwild.archipelago012' ? 'Voxelwild Archipelago' : appId == 'com.voxelwild.meadow011' ? 'Voxelwild Meadow' : (appId == 'com.voxelwild.horizon010' ? 'Voxelwild Horizon' : 'Voxelwild Clearwater'))]
+        manifestPlaceholders = [voxelwildLabel: stable ? 'Voxelwild Mobile' : (appId == 'com.voxelwild.trailcraft019' ? 'Voxelwild Trailcraft' : appId == 'com.voxelwild.deepwater018' ? 'Voxelwild Deepwater' : appId == 'com.voxelwild.harbor017' ? 'Voxelwild Harbor' : appId == 'com.voxelwild.atelier016' ? 'Voxelwild Atelier' : appId == 'com.voxelwild.estuary015' ? 'Voxelwild Estuary' : appId == 'com.voxelwild.expanse014' ? 'Voxelwild Expanse' : appId == 'com.voxelwild.homestead013' ? 'Voxelwild Homestead' : appId == 'com.voxelwild.archipelago012' ? 'Voxelwild Archipelago' : appId == 'com.voxelwild.meadow011' ? 'Voxelwild Meadow' : (appId == 'com.voxelwild.horizon010' ? 'Voxelwild Horizon' : 'Voxelwild Clearwater'))]
         minSdk 26
         targetSdk 35
         versionCode code

@@ -48,6 +48,9 @@ pub struct Hotbar {
     pub selected: usize,
     pub slots: Option<[Block;9]>,
     pub bag_page: usize,
+    pub bag_filter:u8,
+    pub recipe_filter:bool,
+    pub tool_wear:[u16;6],
     pub recipe_override: Option<crate::launch::Recipe>,
     pub label_timer: f32,
     pub page: usize,
@@ -64,7 +67,7 @@ pub struct Hotbar {
 }
 
 impl Default for Hotbar {
- fn default()->Self{Self{selected:0,slots:None,bag_page:0,recipe_override:None,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,recipe_book:false,recipe_page:0,equipped:None,mining:None,notice:String::new()}}
+ fn default()->Self{Self{selected:0,slots:None,bag_page:0,bag_filter:0,recipe_filter:false,tool_wear:[0;6],recipe_override:None,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,recipe_book:false,recipe_page:0,equipped:None,mining:None,notice:String::new()}}
 }
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
@@ -82,10 +85,34 @@ impl Hotbar {
         let b=self.slot_block(i);if self.survival && self.count(b)==0{Block::Air}else{b}
     }
     pub fn bag_items(&self)->Vec<Block>{
-        if self.survival { (1..BLOCK_COUNT).map(|i|Block::from_u8(i as u8)).filter(|b|self.count(*b)>0).collect() }
+        if self.survival { (1..BLOCK_COUNT).map(|i|Block::from_u8(i as u8)).filter(|b|!b.is_flow()&&self.count(*b)>0).collect() }
         else { HOTBAR.iter().copied().chain(std::iter::once(Block::Water)).collect() }
     }
-    pub fn bag_count(&self)->usize {let n=if self.survival{self.inventory.iter().skip(1).filter(|&&n|n>0).count()}else{HOTBAR.len()+1};n.div_ceil(27).max(1)}
+    pub fn catalog_items(&self)->Vec<Block>{
+        self.bag_items().into_iter().filter(|&b|match self.bag_filter{
+            1=>b.is_placeable()&&!b.is_aquatic_plant()&&b!=Block::Water,
+            2=>b.is_aquatic_plant()||matches!(b,Block::ReefStone|Block::ReefBrick|Block::TideCrystal|Block::SeaLamp|Block::AirBell|Block::Water|Block::DiveMask|Block::DiveFins|Block::ReefSpear|Block::SoundingCompass|Block::PearlLamp|Block::ReefSlab),
+            3=>b.is_item(),
+            _=>true,
+        }).collect()
+    }
+    pub fn bag_count(&self)->usize {self.catalog_items().len().div_ceil(27).max(1)}
+    pub fn tool_index(b:Block)->Option<(usize,u16)>{match b{
+        Block::StonePick=>Some((0,72)),Block::IronPick=>Some((1,192)),Block::Hatchet=>Some((2,128)),
+        Block::Cutlass=>Some((3,160)),Block::Hoe=>Some((4,96)),Block::ReefSpear=>Some((5,128)),_=>None
+    }}
+    pub fn durability(&self,b:Block)->Option<(u16,u16)>{
+        let (i,max)=Self::tool_index(b)?;if !self.survival||self.count(b)==0{return None;}
+        Some((max-self.tool_wear[i].min(max-1),max))
+    }
+    pub fn wear(&mut self,b:Block){
+        if !self.survival||self.count(b)==0{return;}
+        let Some((i,max))=Self::tool_index(b)else{return;};
+        self.tool_wear[i]=self.tool_wear[i].saturating_add(1);
+        if self.tool_wear[i]>=max{
+            self.tool_wear[i]=0;self.consume(b);self.notice=format!("{} wore out",b.name());self.label_timer=3.0;
+        }
+    }
     pub fn assign(&mut self,b:Block)->bool{
         if b!=Block::Air && (!self.bag_items().contains(&b)){return false}
         let selected=self.selected.min(8);
@@ -120,6 +147,7 @@ impl Hotbar {
     }
     pub fn book_recipes(&self)->Vec<crate::launch::Recipe>{
         let mut rows:Vec<_>=self.recipes.iter().copied().filter(|r|HOTBAR.iter().any(|b|*b as u8==r.input)).collect();
+        if self.recipe_filter {rows.retain(|r|self.has_ingredients(*r));}
         rows.sort_by_key(|r|(!self.has_ingredients(*r),r.output,r.input,r.cost));
         rows.dedup();rows
     }
@@ -147,7 +175,7 @@ impl Hotbar {
     }
     pub fn protection(&self)->f32{match self.equipped.filter(|&b|self.count(b)>0){Some(Block::ReedVest)=>0.20,Some(Block::IronVest)=>0.45,_=>0.0}}
     pub fn has_selected(&self, block:Block)->bool{self.block()==block&&(!self.survival||self.count(block)>0)}
-    pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let Some(n)=self.inventory.get_mut(block as usize)else{return false}; if *n == 0 { return false; } *n -= 1; true }
+    pub fn consume(&mut self, block: Block) -> bool { if !self.survival { return true; } let Some(n)=self.inventory.get_mut(block as usize)else{return false}; if *n == 0 { return false; } *n -= 1; if *n==0{if let Some((i,_))=Self::tool_index(block){self.tool_wear[i]=0;}} true }
 }
 
 #[derive(Resource, Default)]
@@ -173,6 +201,7 @@ pub struct InitialState {
     pub health: f32,
     pub hunger:f32,
     pub equipped:Option<Block>,
+    pub tool_wear:[u16;6],
 }
 
 #[derive(Component)]
@@ -211,6 +240,10 @@ pub fn spawn_player(
     hotbar.selected = init.slot.min(8);
     hotbar.page = init.page.min(PAGE_COUNT-1);
     hotbar.inventory = init.inventory;hotbar.equipped=init.equipped;
+    hotbar.tool_wear=init.tool_wear;
+    for b in [Block::StonePick,Block::IronPick,Block::Hatchet,Block::Cutlass,Block::Hoe,Block::ReefSpear]{
+        let (i,max)=Hotbar::tool_index(b).unwrap();hotbar.tool_wear[i]=if hotbar.count(b)>0{hotbar.tool_wear[i].min(max-1)}else{0};
+    }
     let mut slots=init.hotbar_slots.map(|ids|ids.map(Block::from_u8)).unwrap_or_else(||std::array::from_fn(|i|HOTBAR[hotbar.page*9+i]));
     if hotbar.survival && init.hotbar_slots.is_none(){
         for b in &mut slots{if hotbar.count(*b)==0{*b=Block::Air;}}
@@ -285,7 +318,11 @@ pub fn desktop_input(
         if mouse.just_pressed(MouseButton::Left){if let Ok(w)=windows.get_single(){if let Some(p)=w.cursor_position(){crate::hud::bag_click(&crate::hud::Layout::new(w.width(),w.height()),p,&mut hotbar);}}}
         return;
     }
-    if hotbar.recipe_book{return;}
+    if keys.just_pressed(KeyCode::KeyK)&&hotbar.survival{hotbar.recipe_book=!hotbar.recipe_book;hotbar.catalog_open=false;hotbar.recipe_filter=false;hotbar.recipe_page=0;return;}
+    if hotbar.recipe_book{
+        if mouse.just_pressed(MouseButton::Left){if let Ok(w)=windows.get_single(){if let Some(p)=w.cursor_position(){crate::hud::book_click(&crate::hud::Layout::new(w.width(),w.height()),p,&mut hotbar);}}}
+        return;
+    }
     let mut m = Vec2::ZERO;
     if keys.pressed(KeyCode::KeyW) {
         m.y += 1.0;
@@ -362,9 +399,8 @@ fn collides(world: &VoxelWorld, feet: Vec3) -> bool {
     for x in x0..=x1 {
         for y in y0..=y1 {
             for z in z0..=z1 {
-                if world.solid_for_physics(IVec3::new(x, y, z)) {
-                    return true;
-                }
+                let cell=IVec3::new(x,y,z);
+                if world.solid_for_physics(cell) && overlaps_shape(feet,cell,world.get(cell)) {return true;}
             }
         }
     }
@@ -467,7 +503,7 @@ pub fn player_physics(
     let nx = feet + Vec3::new(p.vel.x * dt, 0.0, 0.0);
     if !collides(&world, nx) {
         feet = nx;
-    } else {
+    } else if was_grounded && !p.flying && !in_water && !collides(&world,nx+Vec3::Y*0.51){feet=nx+Vec3::Y*0.51;} else {
         if !collides(&world, nx + Vec3::Y * 1.05) {
             step_up = true;
         }
@@ -476,7 +512,7 @@ pub fn player_physics(
     let nz = feet + Vec3::new(0.0, 0.0, p.vel.z * dt);
     if !collides(&world, nz) {
         feet = nz;
-    } else {
+    } else if was_grounded && !p.flying && !in_water && !collides(&world,nz+Vec3::Y*0.51){feet=nz+Vec3::Y*0.51;} else {
         if !collides(&world, nz + Vec3::Y * 1.05) {
             step_up = true;
         }
@@ -519,14 +555,10 @@ pub fn update_selection(
     selection.hit = crate::world::raycast_liquids(&world, tf.translation, *tf.forward(), REACH,!hotbar.survival&&hotbar.block()==Block::Water);
 }
 
-fn overlaps_player(feet: Vec3, cell: IVec3) -> bool {
-    let c = cell.as_vec3();
-    feet.x + HALF_W > c.x
-        && feet.x - HALF_W < c.x + 1.0
-        && feet.z + HALF_W > c.z
-        && feet.z - HALF_W < c.z + 1.0
-        && feet.y + BODY_H > c.y
-        && feet.y < c.y + 1.0
+fn overlaps_shape(feet:Vec3,cell:IVec3,b:Block)->bool{
+    let (lo,hi)=b.shape().unwrap_or(([0.;3],[1.;3]));
+    let c=cell.as_vec3();let a=c+Vec3::from_array(lo);let z=c+Vec3::from_array(hi);
+    feet.x+HALF_W>a.x&&feet.x-HALF_W<z.x&&feet.z+HALF_W>a.z&&feet.z-HALF_W<z.z&&feet.y+BODY_H>a.y&&feet.y<z.y
 }
 
 fn salvage_rewards(seed:u32,pos:IVec3)->[(Block,u16);4] {
@@ -557,7 +589,7 @@ fn mining_pulses(block:Block,tool:Block)->Option<u8>{
     })
 }
 pub fn recipe_station(r:crate::launch::Recipe)->Option<Block>{
-    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93|94|98|100|101|112|113=>Some(Block::Workbench),97|102|108|114|115=>Some(Block::Kiln),_=>None}
+    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93|94|98|100|101|112|113|127..=130|132=>Some(Block::Workbench),97|102|108|114|115|131=>Some(Block::Kiln),_=>None}
 }
 fn near_station(world:&VoxelWorld,eye:Vec3,station:Block)->bool {
     let p=eye.floor().as_ivec3();
@@ -625,18 +657,27 @@ pub fn block_interaction(
                 hotbar.notice="Found a pearl".into();hotbar.label_timer=3.0;
             }
             dirty.0.extend(world.set_block(hit,replacement));
+            let tool=hotbar.block();
+            if hotbar.survival&&matches!(tool,Block::StonePick|Block::IronPick|Block::Hatchet){hotbar.wear(tool);}
             // Keep block breaking visually calm: no burst particles.
         }
     } else if input.place {
         if normal==IVec3::ZERO{return;}
+        let feet=tf.translation-Vec3::Y*EYE;
+        let block=hotbar.block();
+        if normal==IVec3::Y&&world.get(hit)==block{
+            if let Some(full)=block.full_block(){
+                if !overlaps_shape(feet,hit,full)&&hotbar.consume(block){dirty.0.extend(world.set_block(hit,full));info!("TRAILCRAFT_SLAB_MERGE");}
+                return;
+            }
+        }
         let target = hit + normal;
         let cur = world.get(target);
-        let feet = tf.translation - Vec3::Y * EYE;
         if (cur == Block::Air || cur.water_level().is_some())
             && target.y >= 0
             && target.y < world.height_limit()
             && world.chunks.contains_key(&crate::world::chunk_of(target))
-            && !overlaps_player(feet, target)
+            && !overlaps_shape(feet, target,block)
         {
             let block = hotbar.block();
             if (block==Block::Water||block==Block::WaterJar)&&cur==Block::Water{return;}
@@ -680,10 +721,11 @@ pub fn update_particles(
     }
 }
 
-pub fn draw_selection(selection: Res<Selection>, mut gizmos: Gizmos) {
+pub fn draw_selection(selection: Res<Selection>, world:Res<VoxelWorld>, mut gizmos: Gizmos) {
     if let Some((hit, _)) = selection.hit {
+        let (lo,hi)=world.get(hit).shape().unwrap_or(([0.;3],[1.;3]));let lo=Vec3::from_array(lo);let hi=Vec3::from_array(hi);
         gizmos.cuboid(
-            Transform::from_translation(hit.as_vec3() + Vec3::splat(0.5)).with_scale(Vec3::splat(1.003)),
+            Transform::from_translation(hit.as_vec3()+(lo+hi)*0.5).with_scale(hi-lo+Vec3::splat(0.003)),
             Color::srgba(0.0, 0.0, 0.0, 0.9),
         );
     }
@@ -716,7 +758,7 @@ mod inventory_tests {
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::HearthTile);h.cycle_page();assert_eq!(h.block(),Block::BasaltTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::HearthTile);h.cycle_page();assert_eq!(h.block(),Block::BasaltTile);h.cycle_page();assert_eq!(h.block(),Block::PearlLamp);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);
@@ -775,5 +817,32 @@ mod estuary_inventory_tests{
         h.add(Block::Log,1);let old=h.slots;
         assert!(h.choose_recipe(r));assert_eq!(h.slots,old);assert_eq!(h.selected_recipe(),Some(r));
         h.craft();assert_eq!(h.count(Block::Planks),4);assert_eq!(h.count(Block::Log),0);
+    }
+}
+
+#[cfg(test)]
+mod trailcraft_tests{
+    use super::*;
+    #[test]fn slab_height_matches_player_collision(){
+        let mut w=VoxelWorld::new(1,7);w.chunks.insert(IVec2::ZERO,vec![Block::Air;(crate::world::CS*crate::world::CS*w.height_limit()) as usize]);
+        let p=IVec3::new(4,10,4);w.set_block(p,Block::StoneSlab);
+        assert!(collides(&w,Vec3::new(4.5,10.3,4.5)));
+        assert!(!collides(&w,Vec3::new(4.5,10.5,4.5)));
+        w.set_block(p,Block::TimberPost);
+        assert!(!collides(&w,Vec3::new(4.01,10.,4.01)));
+        assert!(collides(&w,Vec3::new(4.5,10.,4.5)));
+    }
+    #[test]fn worn_tool_consumes_only_one_and_resets_next_tool(){
+        let mut h=Hotbar{survival:true,..Default::default()};h.add(Block::StonePick,2);
+        for _ in 0..71{h.wear(Block::StonePick);}
+        assert_eq!(h.durability(Block::StonePick),Some((1,72)));
+        h.wear(Block::StonePick);assert_eq!(h.count(Block::StonePick),1);
+        assert_eq!(h.durability(Block::StonePick),Some((72,72)));
+        h.survival=false;h.wear(Block::StonePick);assert_eq!(h.tool_wear[0],0);
+    }
+    #[test]fn filters_do_not_change_inventory(){
+        let mut h=Hotbar{survival:true,..Default::default()};h.add(Block::StoneSlab,2);h.add(Block::Pearl,3);h.add(Block::DiveFins,1);
+        let original=h.inventory;h.bag_filter=1;assert_eq!(h.catalog_items(),vec![Block::StoneSlab]);
+        h.bag_filter=3;assert!(h.catalog_items().contains(&Block::DiveFins));assert_eq!(original,h.inventory);
     }
 }

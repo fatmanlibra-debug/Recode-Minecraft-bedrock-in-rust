@@ -231,7 +231,11 @@ pub fn tick(
                         commands.entity(entity).despawn_recursive();continue;
                     }
                 }else{hotbar.notice="Fish jar stack full".into();hotbar.label_timer=3.0;}
-            }else {mob.health-=if spear{8.0}else if hotbar.has_selected(Block::Cutlass){9.0}else{4.0};}
+            }else {
+                let cutlass=hotbar.has_selected(Block::Cutlass);
+                mob.health-=if spear{8.0}else if cutlass{9.0}else{4.0};
+                if spear{hotbar.wear(Block::ReefSpear);}else if cutlass{hotbar.wear(Block::Cutlass);}
+            }
             if mob.health<=0.0{
                 if hotbar.survival {hotbar.add(Block::Fish,if matches!(mob.species,Species::RibbonRay|Species::Shellback){2}else{1});}
                 hotbar.notice=format!("Caught {}",mob.species.name());hotbar.label_timer=3.0;

@@ -57,6 +57,11 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         Recipe::double(96,3,13,1,97,2),Recipe::double(8,6,82,1,98,1),
         Recipe::double(107,1,13,1,108,1), Recipe::double(109,1,52,1,110,2), Recipe::double(38,3,63,1,111,2),
         Recipe::double(8,2,82,1,112,2), Recipe::double(48,1,46,2,113,2), Recipe::double(16,4,13,1,114,4),Recipe::double(29,4,13,1,115,4),
+        // Trailcraft: reversible half blocks and crafted architectural components.
+        Recipe::single(8,1,124,2),Recipe::single(27,1,125,2),Recipe::single(47,1,126,2),
+        Recipe::single(6,1,127,2),Recipe::single(18,2,128,2),
+        Recipe::single(86,2,129,4),Recipe::single(85,2,130,4),
+        Recipe::double(36,2,13,1,131,4),Recipe::double(45,1,49,1,132,2),
         // Harbor: timber and mineral variants can use the same equipment progression.
         Recipe::single(25,4,83,1),Recipe::single(26,4,83,1),
         Recipe::single(51,4,83,1),Recipe::single(27,8,84,1),
@@ -78,6 +83,10 @@ pub fn setup(mut commands: Commands, init: Res<InitialState>, mut vitals: ResMut
         mesh:meshes.add(Cuboid::new(1.0,1.0,1.0)),
         mat:materials.add(StandardMaterial{base_color:Color::srgb(0.30,0.21,0.37),unlit:true,..default()})
     });
+}
+fn clear_path(world:&VoxelWorld,a:Vec3,b:Vec3)->bool{
+    let offset=b-a;let count=(offset.length()*8.).ceil().max(1.) as usize;
+    (1..count).all(|i|!world.solid_for_physics((a+offset*(i as f32/count as f32)).floor().as_ivec3()))
 }
 fn ground(world:&VoxelWorld,x:i32,z:i32)->Option<f32> {
     if !world.chunks.contains_key(&chunk_of(IVec3::new(x,0,z))){return None;}
@@ -129,7 +138,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         for (entity,tf,_) in enemies.iter() {
             let offset=tf.translation-camera.translation;
             let d=offset.length();
-            if d<3.5 && d>0.01 && d<block_distance+0.2 && camera.forward().dot(offset/d)>0.92
+            if d<3.5 && d>0.01 && d<block_distance+0.2 && camera.forward().dot(offset/d)>0.92 && clear_path(&world,camera.translation,tf.translation)
                 && attack.map(|(_,best)|d<best).unwrap_or(true) {attack=Some((entity,d));}
         }
     }
@@ -139,7 +148,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         let distance=offset.length();
         if !night || distance>40.0 {commands.entity(entity).despawn_recursive();continue;}
         if attack.map(|(target,_)|target==entity).unwrap_or(false) {
-            input.break_=false; mob.health-=if hotbar.block()==Block::Cutlass && hotbar.count(Block::Cutlass)>0 {9.0}else{4.0};
+            input.break_=false;let cutlass=hotbar.has_selected(Block::Cutlass);mob.health-=if cutlass{9.0}else{4.0};if cutlass{hotbar.wear(Block::Cutlass);}
             if mob.health<=0.0 { hotbar.add(Block::Moss,2); commands.entity(entity).despawn_recursive();continue; }
         }
         alive+=1;
@@ -152,7 +161,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
                 if (center-tf.translation.y).abs()<=1.05 {tf.translation=Vec3::new(next.x,center,next.z);}
             }
         }
-        if distance<1.65 && mob.cooldown<=0.0 {vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.cooldown=1.2;}
+        if distance<1.65 && mob.cooldown<=0.0 && clear_path(&world,tf.translation,camera.translation) {vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.cooldown=1.2;}
     }
     if vitals.health<=0.0 {
         let mut destination=spawn.0;

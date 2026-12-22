@@ -122,10 +122,14 @@ pub const T_TRAIL_MARKER:usize=113;
 pub const T_BEACON_STONE:usize=114;
 pub const T_SILT_BRICK:usize=115;
 pub const T_BASALT_TILE:usize=116;
-pub const TILE_COUNT: usize = 117;
-pub const BLOCK_COUNT: usize = 116; // selectable item ID range; water states are world-only
-pub const WORLD_BLOCK_COUNT:usize=124;
-pub const PAGE_COUNT: usize = 12;
+pub const T_COPPER_PANEL:usize=117;
+pub const T_FROST_PANE:usize=118;
+pub const T_OCHRE_TILE:usize=119;
+pub const T_PEARL_LAMP:usize=120;
+pub const TILE_COUNT: usize = 121;
+pub const BLOCK_COUNT: usize = 133; // indices 116..124 are reserved for world-only fluid states
+pub const WORLD_BLOCK_COUNT:usize=133;
+pub const PAGE_COUNT: usize = 13;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -262,6 +266,7 @@ pub enum Block {
     SiltBrick=114,
     BasaltTile=115,
     Flow1=116,Flow2=117,Flow3=118,Flow4=119,Flow5=120,Flow6=121,Flow7=122,FallingWater=123,
+    OakSlab=124,StoneSlab=125,ReefSlab=126,TimberPost=127,SlateColumn=128,CopperPanel=129,FrostPane=130,OchreTile=131,PearlLamp=132,
 
 
 
@@ -383,6 +388,7 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::BeaconStone,
     Block::SiltBrick,
     Block::BasaltTile,
+    Block::OakSlab,Block::StoneSlab,Block::ReefSlab,Block::TimberPost,Block::SlateColumn,Block::CopperPanel,Block::FrostPane,Block::OchreTile,Block::PearlLamp,
 ];
 
 impl Block {
@@ -507,6 +513,7 @@ impl Block {
 
 
             116=>Block::Flow1,117=>Block::Flow2,118=>Block::Flow3,119=>Block::Flow4,120=>Block::Flow5,121=>Block::Flow6,122=>Block::Flow7,123=>Block::FallingWater,
+            124=>Block::OakSlab,125=>Block::StoneSlab,126=>Block::ReefSlab,127=>Block::TimberPost,128=>Block::SlateColumn,129=>Block::CopperPanel,130=>Block::FrostPane,131=>Block::OchreTile,132=>Block::PearlLamp,
             _ => Block::Air,
         }
     }
@@ -516,6 +523,17 @@ impl Block {
         !matches!(self, Block::Air) && !self.is_water() && !self.is_aquatic_plant() && !self.is_crop() && !self.is_item()
     }
 
+    /// Physical and visual bounds inside a single voxel. All partial shapes
+    /// share these bounds for mesh generation, ray hits and player collision.
+    pub fn shape(self)->Option<([f32;3],[f32;3])>{match self{
+        Self::OakSlab|Self::StoneSlab|Self::ReefSlab=>Some(([0.,0.,0.],[1.,0.5,1.])),
+        Self::TimberPost=>Some(([0.32,0.,0.32],[0.68,1.,0.68])),
+        Self::SlateColumn=>Some(([0.19,0.,0.19],[0.81,1.,0.81])),
+        Self::CopperPanel|Self::FrostPane=>Some(([0.,0.,0.42],[1.,1.,0.58])),
+        _=>None,
+    }}
+    pub fn full_block(self)->Option<Self>{match self{Self::OakSlab=>Some(Self::Planks),Self::StoneSlab=>Some(Self::StoneBricks),Self::ReefSlab=>Some(Self::ReefBrick),_=>None}}
+    pub fn is_full_solid(self)->bool{self.is_solid()&&self.shape().is_none()}
     /// Waterlogged flora occupies water without obstructing swimming.
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
     pub fn is_crop(self)->bool {matches!(self,Self::CropShoot|Self::CropYoung|Self::CropRipe)}
@@ -526,7 +544,7 @@ impl Block {
     pub fn liquid_height(self)->f32{match self.water_level(){Some(1..=7)=>0.875-self.water_level().unwrap() as f32*0.10,Some(8)=>1.0,_=>0.875}}
     pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest | Self::RawGame | Self::Roast | Self::Hide | Self::Bandage | Self::BerryPreserve) }
     pub fn is_placeable(self) -> bool { !self.is_item() && !self.is_flow() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
-    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone) }
+    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone|Self::PearlLamp) }
 
     pub fn is_breakable(self) -> bool {
         !matches!(self, Block::Air | Block::Water | Block::Bedrock) && !self.is_flow()
@@ -659,6 +677,9 @@ impl Block {
 
 
 
+            Block::OakSlab=>T_PLANKS,Block::StoneSlab=>T_STONE_BRICKS,Block::ReefSlab=>T_REEF_BRICK,
+            Block::TimberPost=>if face==Face::Side{T_LOG_SIDE}else{T_LOG_TOP},Block::SlateColumn=>T_SLATE,
+            Block::CopperPanel=>T_COPPER_PANEL,Block::FrostPane=>T_FROST_PANE,Block::OchreTile=>T_OCHRE_TILE,Block::PearlLamp=>T_PEARL_LAMP,
             Block::Air => T_STONE,
         }
     }
@@ -782,6 +803,9 @@ impl Block {
             Block::BeaconStone=>"Beacon Stone",
             Block::SiltBrick=>"Silt Brick",
             Block::BasaltTile=>"Basalt Tile",
+            Block::OakSlab=>"Oak Half-Slab",Block::StoneSlab=>"Stone Half-Slab",Block::ReefSlab=>"Reef Half-Slab",
+            Block::TimberPost=>"Timber Post",Block::SlateColumn=>"Slate Column",Block::CopperPanel=>"Copper Screen",
+            Block::FrostPane=>"Frosted Pane",Block::OchreTile=>"Ochre Ceramic",Block::PearlLamp=>"Pearl Lamp",
 
 
 
@@ -847,6 +871,11 @@ const HUD_GAP: usize=4;
 /// Samples the three visible faces of an orthographic cube. The transparent 
 /// exterior is represented by None, so even a solid-color resource pack is correct.
 fn cube_pixel(config:&crate::launch::LaunchConfig,b:Block,fx:f32,fy:f32)->Option<[u8;4]>{
+    let (fx,fy)=if let Some((lo,hi))=b.shape(){
+        let sx=((hi[0]-lo[0]+hi[2]-lo[2])*0.5).max(0.35);
+        let sy=(hi[1]-lo[1])*0.72+sx*0.28;
+        ((fx-20.)/sx+20.,(fy-34.)/sy+34.)
+    }else{(fx,fy)};
     let ax=(fx-20.0)/15.0;let ay=(fy-4.0)/7.5;
     let (u,v)=((ay+ax)*0.5,(ay-ax)*0.5);
     let sample=|face:Face,u:f32,v:f32,shade:f32| {

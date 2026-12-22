@@ -36,6 +36,8 @@ struct SaveData {
     #[serde(default)] inventory_islands: [u16;18],
     #[serde(default)] inventory_homestead: [u16;13],
     #[serde(default)] inventory_expanse:[u16;9],
+    #[serde(default)] inventory_trailcraft:[u16;9],
+    #[serde(default)] tool_wear:[u16;6],
     #[serde(default)] storage: Vec<([i32;3],Vec<(u8,u16)>)>,
     #[serde(default)] camp: Option<[i32;3]>,
     #[serde(default)] equipped: Option<u8>,
@@ -51,7 +53,7 @@ fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
     if d.generator>7 {return Err("World requires a newer terrain generator".into());}
     if d.edits.iter().any(|(p,id)|*id as usize>=crate::blocks::WORLD_BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
-    if d.hotbar_slots.is_some_and(|ids|ids.iter().any(|&id|id as usize>=BLOCK_COUNT)){return Err("Unsupported hotbar item".into());}
+    if d.hotbar_slots.is_some_and(|ids|ids.iter().any(|&id|id as usize>=BLOCK_COUNT||(116..=123).contains(&id))){return Err("Unsupported hotbar item".into());}
     let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
     let mut seen=std::collections::HashSet::new();
     for (pos,slots) in &d.storage {
@@ -106,6 +108,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     info!("EXPANSE_WORLD generator={} height={} sea={}",generator,crate::world::height_limit(generator),crate::world::sea_level(generator));
     let mut world = VoxelWorld::new(seed,generator);
     if let Some(ref s)=save {
+        let architectural=s.edits.iter().filter(|(_,id)|(124..=132).contains(id)).count();
+        if architectural>0{info!("TRAILCRAFT_ARCHITECTURE_LOADED blocks={architectural}");}
         for (p,b) in &s.edits {world.add_edit(IVec3::new(p[0],p[1],p[2]),Block::from_u8(*b));}
         for (p,slots) in &s.storage {world.storage.insert(IVec3::from_array(*p),slots.clone());}
         world.camp=s.camp.map(IVec3::from_array);
@@ -135,7 +139,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
         inventory[66..76].copy_from_slice(&s.inventory_depths.map(|n|n.min(999)));
         inventory[76..94].copy_from_slice(&s.inventory_islands.map(|n|n.min(999)));
         inventory[94..107].copy_from_slice(&s.inventory_homestead.map(|n|n.min(999)));
-        inventory[107..].copy_from_slice(&s.inventory_expanse.map(|n|n.min(999)));
+        inventory[107..116].copy_from_slice(&s.inventory_expanse.map(|n|n.min(999)));
+        inventory[124..133].copy_from_slice(&s.inventory_trailcraft.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -146,6 +151,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             page: s.page.min(PAGE_COUNT-1), hotbar_slots:s.hotbar_slots, inventory, health: if s.health.is_finite() { s.health.clamp(1.0,20.0) } else { 20.0 },
             hunger:if s.hunger.is_finite(){s.hunger.clamp(0.0,20.0)}else{20.0},
             equipped:s.equipped.map(Block::from_u8).filter(|&b|inventory[b as usize]>0),
+            tool_wear:s.tool_wear,
         }
     } else {
         let mut inventory=[0;BLOCK_COUNT];
@@ -181,7 +187,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
             slot: 0,
             time: 0.2,
             flying: false,
-            page: 0, hotbar_slots:None, inventory, health: 20.0,hunger:20.0,equipped:None,
+            page: 0, hotbar_slots:None, inventory, health: 20.0,hunger:20.0,equipped:None,tool_wear:[0;6],
         }
     };
     // Make sure the ground under the player exists before the first physics step.
@@ -224,7 +230,9 @@ fn write_save(
         inventory_depths: hotbar.inventory[66..76].try_into().expect("Depths inventory length"),
         inventory_islands: hotbar.inventory[76..94].try_into().expect("Islands inventory length"),
         inventory_homestead:hotbar.inventory[94..107].try_into().expect("Homestead inventory length"),
-        inventory_expanse:hotbar.inventory[107..].try_into().expect("Expanse inventory length"),
+        inventory_expanse:hotbar.inventory[107..116].try_into().expect("Expanse inventory length"),
+        inventory_trailcraft:hotbar.inventory[124..133].try_into().expect("Trailcraft inventory length"),
+        tool_wear:hotbar.tool_wear,
         storage:world.storage.iter().filter(|(_,slots)|!slots.is_empty()).map(|(p,slots)|(p.to_array(),slots.clone())).collect(),
         camp:world.camp.map(|p|p.to_array()),
         equipped:hotbar.equipped.filter(|&b|hotbar.count(b)>0).map(|b|b as u8),

@@ -1,0 +1,299 @@
+name: Trailcraft 0.19 - visual regression and release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [trailcraft-v019]
+    paths:
+      - "src/**"
+      - "android/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - ".github/workflows/trailcraft.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tides-core
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libudev-dev libgl1-mesa-dev
+      - run: cargo test --lib
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.trailcraft019
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android library
+        run: cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --lib --release
+
+      - name: Package libc++_shared.so
+        run: |
+          SYSROOT="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SYSROOT/x86_64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86_64/
+
+      - name: Verify native library
+        run: |
+          BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a x86_64; do
+            DIR=android/app/src/main/jniLibs/$ABI
+            LIB=$DIR/libbedrock_rust_engine.so
+            echo "== $ABI =="; ls -la "$DIR"
+            "$BIN/llvm-nm" -D --defined-only "$LIB" | grep -w android_main \
+              || { echo "::error::android_main is not exported from $LIB"; exit 1; }
+            NEEDED=$("$BIN/llvm-readelf" -d "$LIB" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/')
+            echo "NEEDED: $NEEDED"
+            for dep in $NEEDED; do
+              case "$dep" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so|libEGL.so|libGLESv2.so|libGLESv3.so|libGLESv1_CM.so|libOpenSLES.so|libaaudio.so|libnativewindow.so|libjnigraphics.so|libmediandk.so|libcamera2ndk.so|libz.so|libstdc++.so) ;;
+                *) [ -f "$DIR/$dep" ] || { echo "::error::$LIB needs $dep but it is not packaged"; exit 1; } ;;
+              esac
+            done
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build same-certificate upgrade pair
+        working-directory: android
+        run: |
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.trailcraft019 -PvoxelwildVersionCode=30 -PvoxelwildVersionName=0.19.0-base
+          mkdir -p ../apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/qa-baseline.apk
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.trailcraft019 -PvoxelwildVersionCode=31 -PvoxelwildVersionName=0.19.0
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-trailcraft-0.19.0.apk
+
+      - name: Verify signatures, package, increasing code and size
+        run: |
+          TOOL=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          AAPT=$(dirname "$TOOL")/aapt
+          for apk in apk/*.apk; do
+            "$TOOL" verify --print-certs "$apk"
+            stat -c "APK bytes: %s (%n)" "$apk"
+          done
+          cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
+          [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]
+          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-trailcraft-0.19.0.apk)"
+          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.trailcraft019' versionCode='30'"
+          "$AAPT" dump badging apk/voxelwild-trailcraft-0.19.0.apk | grep "^package: name='com.voxelwild.trailcraft019' versionCode='31'"
+          test "$(stat -c%s apk/voxelwild-trailcraft-0.19.0.apk)" -lt 2000000000
+          cd apk; sha256sum voxelwild-trailcraft-0.19.0.apk > SHA256SUMS.txt
+
+      - name: Upload test pair
+        uses: actions/upload-artifact@v4
+        with:
+          name: trailcraft-qa-pair
+          path: apk/
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-test:
+    name: Emulator smoke test (API ${{ matrix.api-level }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 31
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 35]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: trailcraft-qa-pair
+          path: apk
+
+      - name: Download previously released editions for coexistence testing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p legacy
+          get_release() {
+            local tag="$1" asset="$2" output="$3"
+            echo "Fetching compatibility fixture: $tag/$asset"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output "$output" --clobber ||
+              curl --fail --location --retry 2 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" -o "$output"
+          }
+          optional_release() {
+            if ! get_release "$@"; then
+              rm -f "$3"
+              echo "::warning::Earlier release $1 is no longer downloadable; coexistence for this edition cannot be verified in this run."
+            fi
+          }
+          optional_release voxelwild-build-61 voxelwild-android.apk legacy/frontier.apk
+          optional_release voxelwild-tides-isolated-0.8 voxelwild-tides-0.8-isolated.apk legacy/tides.apk
+          optional_release voxelwild-migration-0.8.2-3 voxelwild-migration-0.8.2.apk legacy/migration.apk
+          if ! get_release voxelwild-clearwater-0.9.0-1 voxelwild-clearwater-0.9.0.apk legacy/clearwater.apk; then
+            rm -f legacy/clearwater.apk
+            if gh run download 50724104186 --repo "$GITHUB_REPOSITORY" --name clearwater-qa-pair --dir legacy/clearwater-cache; then
+              cp legacy/clearwater-cache/voxelwild-clearwater-0.9.0.apk legacy/clearwater.apk
+            else
+              echo "::warning::Clearwater build artifact is unavailable."
+            fi
+          fi
+          # The immediate previous public APK is mandatory: if its release asset
+          # was removed, retrieve the exact same signed APK from its publishing run.
+          if ! get_release voxelwild-horizon-0.10.0-2 voxelwild-horizon-0.10.0.apk legacy/horizon.apk; then
+            rm -f legacy/horizon.apk
+            gh run download 50728525334 --repo "$GITHUB_REPOSITORY" --name horizon-qa-pair --dir legacy/horizon-cache
+            cp legacy/horizon-cache/voxelwild-horizon-0.10.0.apk legacy/horizon.apk
+          fi
+          test -s legacy/horizon.apk
+          if ! get_release voxelwild-meadow-0.11.0-2 voxelwild-meadow-0.11.0.apk legacy/meadow.apk; then
+            rm -f legacy/meadow.apk
+            gh run download 50738345267 --repo "$GITHUB_REPOSITORY" --name meadow-qa-pair --dir legacy/meadow-cache
+            cp legacy/meadow-cache/voxelwild-meadow-0.11.0.apk legacy/meadow.apk
+          fi
+          test -s legacy/meadow.apk
+          if ! get_release voxelwild-archipelago-0.12.0-1 voxelwild-archipelago-0.12.0.apk legacy/archipelago.apk; then
+            rm -f legacy/archipelago.apk
+            gh run download 50770757929 --repo "$GITHUB_REPOSITORY" --name archipelago-qa-pair --dir legacy/archipelago-cache
+            cp legacy/archipelago-cache/voxelwild-archipelago-0.12.0.apk legacy/archipelago.apk
+          fi
+          test -s legacy/archipelago.apk
+          if ! get_release voxelwild-homestead-0.13.0-2 voxelwild-homestead-0.13.0.apk legacy/homestead.apk; then
+            rm -f legacy/homestead.apk
+            gh run download 50780626991 --repo "$GITHUB_REPOSITORY" --name homestead-qa-pair --dir legacy/homestead-cache
+            cp legacy/homestead-cache/voxelwild-homestead-0.13.0.apk legacy/homestead.apk
+          fi
+          test -s legacy/homestead.apk
+          if ! get_release voxelwild-expanse-0.14.0-1 voxelwild-expanse-0.14.0.apk legacy/expanse.apk; then
+            rm -f legacy/expanse.apk
+            gh run download 50941068789 --repo "$GITHUB_REPOSITORY" --name expanse-qa-pair --dir legacy/expanse-cache
+            cp legacy/expanse-cache/voxelwild-expanse-0.14.0.apk legacy/expanse.apk
+          fi
+          test -s legacy/expanse.apk
+          get_release voxelwild-estuary-0.15.0-3 voxelwild-estuary-0.15.0.apk legacy/estuary.apk
+          test -s legacy/estuary.apk
+          get_release voxelwild-atelier-0.16.0-2 voxelwild-atelier-0.16.0.apk legacy/atelier.apk
+          test -s legacy/atelier.apk
+          get_release voxelwild-harbor-0.17.0-1 voxelwild-harbor-0.17.0.apk legacy/harbor.apk
+          test -s legacy/harbor.apk
+          get_release voxelwild-deepwater-0.18.0-1 voxelwild-deepwater-0.18.0.apk legacy/deepwater.apk
+          test -s legacy/deepwater.apk
+
+      - name: Install frame analysis dependency
+        run: python3 -m pip install --quiet pillow
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/verify-trailcraft.sh apk/qa-baseline.apk apk/voxelwild-trailcraft-0.19.0.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk legacy/clearwater.apk legacy/horizon.apk legacy/meadow.apk legacy/archipelago.apk legacy/homestead.apk legacy/expanse.apk legacy/estuary.apk legacy/atelier.apk legacy/harbor.apk legacy/deepwater.apk
+
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output-api-${{ matrix.api-level }}
+          path: |
+            expanse-*.png
+            estuary-*.png
+            estuary-assignment.ron
+            expanse-book-logcat.txt
+            catalog-screenshot.png
+            launcher-screenshot.png
+            trailcraft-landscape.png
+            trailcraft-settings.png
+            trailcraft-actions-logcat.txt
+            worlds-screenshot.png
+            surface-*.png
+            surface-logcat.txt
+            night-*.png
+            night-logcat.txt
+            locker-screenshot.png
+            versions-screenshot.png
+            launch-profile.txt
+            stationary-*.png
+            smoke-screenshot.png
+            smoke-logcat.txt
+            architecture-*.png
+            architecture-logcat.txt
+            deep-*.png
+            deep-profile.txt
+            deep-logcat.txt
+            reef-*.png
+            reef-profile.txt
+            reef-logcat.txt
+          if-no-files-found: ignore
+
+  publish-trailcraft:
+    name: Publish Trailcraft preview after visual checks
+    needs: [build, core-tests, smoke-test]
+    if: github.ref == 'refs/heads/trailcraft-v019'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: trailcraft-qa-pair
+          path: apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Voxelwild 0.19.0 — Trailcraft
+          tag_name: voxelwild-trailcraft-0.19.0-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          body: |
+            Trailcraft introduces real partial-block architecture: half-slabs, posts, columns and screens, with matched physics and raycast selection. Nine new craftable blocks; tool wear, illustrated recipes, recipe filtering and inventory categories.
+            Deepwater oceans and all earlier terrain editions remain available. This preview installs alongside Deepwater. Import existing world backups; new block IDs are not compatible with older binaries.
+            Core tests and both API 33/35 emulator regression suites are required for publication. No physical-device flicker or performance certification.
+          files: |
+            apk/voxelwild-trailcraft-0.19.0.apk
+            apk/SHA256SUMS.txt

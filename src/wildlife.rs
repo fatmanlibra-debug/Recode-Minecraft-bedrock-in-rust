@@ -67,7 +67,7 @@ pub fn tick(mut commands:Commands,time:Res<Time>,world:Res<VoxelWorld>,art:Res<W
         if distance>40.0{commands.entity(e).despawn_recursive();continue}
         if target==Some(e){
             input.break_=false;
-            g.health-=if hotbar.has_selected(Block::Cutlass){8.0}else{3.0};
+            let cutlass=hotbar.has_selected(Block::Cutlass);g.health-=if cutlass{8.0}else{3.0};if cutlass{hotbar.wear(Block::Cutlass);}
             if g.health<=0.0 {
                 hotbar.add(Block::RawGame,if g.kind==Kind::Mossback{3}else{2});hotbar.add(Block::Hide,1);
                 hotbar.notice="Collected game and hide".into();hotbar.label_timer=3.0;commands.entity(e).despawn_recursive();continue

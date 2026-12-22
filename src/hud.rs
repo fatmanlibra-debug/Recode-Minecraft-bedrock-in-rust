@@ -12,7 +12,7 @@ use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
 
 /// Single source of truth for UI geometry, shared by drawing and touch hit-testing.
-pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials","Homestead","Expedition"];
+pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials","Homestead","Expedition","Architecture"];
 
 pub struct Layout {
     pub w: f32,
@@ -35,9 +35,10 @@ pub struct Layout {
     pub catalog:Rect,
     pub catalog_cells:[Rect;27],
     pub catalog_nav:[Rect;4],
+    pub catalog_filters:[Rect;4],
     pub book:Rect,
     pub book_rows:[Rect;6],
-    pub book_nav:[Rect;3],
+    pub book_nav:[Rect;4],
 }
 
 impl Layout {
@@ -69,11 +70,15 @@ impl Layout {
         let cw=(w*0.94).min(620.0);
         let ct=55.0;let cb=(top-22.0).max(ct+110.0);
         let catalog=Rect::new((w-cw)/2.0,ct,(w+cw)/2.0,cb);
-        let cell=((cw-26.0)/9.0).min((cb-ct-66.0)/3.0).max(12.0);
+        let cell=((cw-26.0)/9.0).min((cb-ct-86.0)/3.0).max(12.0);
         let grid_left=(w-cell*9.0)/2.0;
         let catalog_cells=std::array::from_fn(|i|{
-            let x=grid_left+(i%9) as f32*cell;let y=ct+33.0+(i/9) as f32*cell;
+            let x=grid_left+(i%9) as f32*cell;let y=ct+53.0+(i/9) as f32*cell;
             Rect::new(x,y,x+cell-2.0,y+cell-2.0)
+        });
+        let catalog_filters=std::array::from_fn(|i|{
+            let x=catalog.min.x+6.0+i as f32*(cw-12.0)/4.0;
+            Rect::new(x,ct+27.0,x+(cw-12.0)/4.0-3.0,ct+49.0)
         });
         let catalog_nav=std::array::from_fn(|i|{
             let x=catalog.min.x+6.0+i as f32*(cw-12.0)/4.0;
@@ -84,7 +89,7 @@ impl Layout {
         let book=Rect::new((w-bw)/2.0,(h-bh)/2.0,(w+bw)/2.0,(h+bh)/2.0);
         let row_h=(bh-68.0)/6.0;
         let book_rows=std::array::from_fn(|i|{let y=book.min.y+30.0+i as f32*row_h;Rect::new(book.min.x+6.0,y,book.max.x-6.0,y+row_h-2.0)});
-        let book_nav=std::array::from_fn(|i|{let x=book.min.x+6.0+i as f32*(bw-12.0)/3.0;Rect::new(x,book.max.y-32.0,x+(bw-12.0)/3.0-3.0,book.max.y-6.0)});
+        let book_nav=std::array::from_fn(|i|{let x=book.min.x+6.0+i as f32*(bw-12.0)/4.0;Rect::new(x,book.max.y-32.0,x+(bw-12.0)/4.0-3.0,book.max.y-6.0)});
         Self {
             w,
             h,
@@ -94,20 +99,22 @@ impl Layout {
             down,
             sprint, mine, build, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
-            slot,hand,catalog,catalog_cells,catalog_nav,book,book_rows,book_nav,
+            slot,hand,catalog,catalog_cells,catalog_nav,catalog_filters,book,book_rows,book_nav,
         }
     }
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
-    BookPanel,BookTitle,BookRow(usize),BookNav(usize),BookRowBack(usize),BookNavBack(usize),
+    BookPanel,BookTitle,BookRow(usize),BookNav(usize),BookRowBack(usize),BookNavBack(usize),BookIcon(usize,usize),
     CatalogPanel,
     CatalogTitle,
     CatalogCell(usize),
     CatalogCount(usize),
     CatalogNav(usize),
     CatalogNavBack(usize),
+    CatalogFilter(usize),CatalogFilterBack(usize),
+    Durability(usize),
     HotbarBack,
     HotbarSlot(usize),
     ViewModel,
@@ -211,6 +218,9 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         GlobalZIndex(21),
         HudPart::HotbarSelection,
     ));
+    for i in 0..9{
+        commands.spawn((Node{position_type:PositionType::Absolute,..default()},BackgroundColor(Color::srgb(0.35,0.75,0.58)),GlobalZIndex(22),Visibility::Hidden,HudPart::Durability(i)));
+    }
     for i in 0..9 { text_node(&mut commands,HudPart::Count(i),11.0,""); }
     // Field inventory: selectable item grid and a persistent nine-slot toolbar.
     commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
@@ -218,7 +228,8 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         BorderRadius::all(Val::Px(4.0)),GlobalZIndex(45),Visibility::Hidden,HudPart::CatalogPanel));
     for (part,size) in std::iter::once((HudPart::CatalogTitle,13.0))
         .chain((0..27).map(|i|(HudPart::CatalogCount(i),10.0)))
-        .chain((0..4).map(|i|(HudPart::CatalogNav(i),13.0))){
+        .chain((0..4).map(|i|(HudPart::CatalogNav(i),12.0)))
+        .chain((0..4).map(|i|(HudPart::CatalogFilter(i),12.0))){
         commands.spawn((Text::new(""),TextFont{font_size:size,..default()},
             TextColor(Color::WHITE),TextLayout::new_with_justify(JustifyText::Center),
             Node{position_type:PositionType::Absolute,..default()},GlobalZIndex(49),Visibility::Hidden,part));
@@ -230,18 +241,22 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         BorderRadius::all(Val::Px(8.0)),GlobalZIndex(60),Visibility::Hidden,HudPart::BookPanel));
     // Fixed, reusable cards behind recipe rows and navigation, without changing hit geometry.
     for (part,z) in (0..4).map(|i|(HudPart::CatalogNavBack(i),48))
+        .chain((0..4).map(|i|(HudPart::CatalogFilterBack(i),48)))
         .chain((0..6).map(|i|(HudPart::BookRowBack(i),61)))
-        .chain((0..3).map(|i|(HudPart::BookNavBack(i),61))){
+        .chain((0..4).map(|i|(HudPart::BookNavBack(i),61))){
         commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
             BackgroundColor(Color::srgb(0.16,0.23,0.30)),BorderColor(Color::srgb(0.32,0.41,0.50)),
             BorderRadius::all(Val::Px(4.0)),GlobalZIndex(z),Visibility::Hidden,part));
     }
     // Fixed, reusable nodes: no per-frame texture or mesh allocation.
-    for (part,size) in std::iter::once((HudPart::BookTitle,14.0)).chain((0..6).map(|i|(HudPart::BookRow(i),12.0))).chain((0..3).map(|i|(HudPart::BookNav(i),13.0))){
+    for (part,size) in std::iter::once((HudPart::BookTitle,14.0)).chain((0..6).map(|i|(HudPart::BookRow(i),12.0))).chain((0..4).map(|i|(HudPart::BookNav(i),12.0))){
         commands.spawn((Text::new(""),TextFont{font_size:size,..default()},TextColor(Color::WHITE),
             TextLayout::new_with_justify(JustifyText::Center),Node{position_type:PositionType::Absolute,..default()},
             GlobalZIndex(62),Visibility::Hidden,part));
     }
+    for i in 0..6{for j in 0..3{
+        commands.spawn((Node{position_type:PositionType::Absolute,..default()},ImageNode::new(atlas.icons[0].clone()),GlobalZIndex(63),Visibility::Hidden,HudPart::BookIcon(i,j)));
+    }}
     button(&mut commands,HudPart::Page,"BAG");
     button(&mut commands,HudPart::Craft,"MAKE");
     button(&mut commands,HudPart::Recipe,"CRAFTS");
@@ -373,7 +388,7 @@ pub fn update_hud(
     }
 
     hotbar.bag_page=hotbar.bag_page.min(hotbar.bag_count()-1);
-    let bag=if hotbar.catalog_open{hotbar.bag_items()}else{Vec::new()};
+    let bag=if hotbar.catalog_open{hotbar.catalog_items()}else{Vec::new()};
     let idle_stick = Vec2::new(w * 0.13, h * 0.73);
     let values=[vitals.health,vitals.hunger,vitals.oxygen];
     let meter_width=(layout.slot*2.30).min(125.0);
@@ -381,23 +396,27 @@ pub fn update_hud(
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
-            HudPart::BookPanel|HudPart::BookTitle|HudPart::BookRow(_)|HudPart::BookNav(_)|HudPart::BookRowBack(_)|HudPart::BookNavBack(_)=>{
+            HudPart::BookPanel|HudPart::BookTitle|HudPart::BookRow(_)|HudPart::BookNav(_)|HudPart::BookRowBack(_)|HudPart::BookNavBack(_)|HudPart::BookIcon(_,_)=>{
                 let rect=match *part{
                     HudPart::BookPanel=>layout.book,
                     HudPart::BookTitle=>Rect::new(layout.book.min.x+4.,layout.book.min.y+4.,layout.book.max.x-4.,layout.book.min.y+26.),
-                    HudPart::BookRow(i)|HudPart::BookRowBack(i)=>layout.book_rows[i],
+                    HudPart::BookRowBack(i)=>layout.book_rows[i],
+                    HudPart::BookRow(i)=>{let r=layout.book_rows[i];let d=(r.height()-4.).max(9.);Rect::new(r.min.x+2.*(d+2.)+4.,r.min.y,r.max.x-d-5.,r.max.y)},
+                    HudPart::BookIcon(i,j)=>{let r=layout.book_rows[i];let d=(r.height()-4.).max(9.);let left=if j==2{r.max.x-d-3.}else{r.min.x+2.+j as f32*(d+2.)};Rect::new(left,r.min.y+2.,left+d,r.min.y+2.+d)},
                     HudPart::BookNav(i)|HudPart::BookNavBack(i)=>layout.book_nav[i],_=>unreachable!()
                 };place(&mut node,rect);
                 if let Some(mut v)=vis{let want=if hotbar.recipe_book{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
             }
-            HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogCell(_)|HudPart::CatalogCount(_)|HudPart::CatalogNav(_)|HudPart::CatalogNavBack(_)=>{
+            HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogCell(_)|HudPart::CatalogCount(_)|HudPart::CatalogNav(_)|HudPart::CatalogNavBack(_)|HudPart::CatalogFilter(_)|HudPart::CatalogFilterBack(_)=>{
                 let rect=match *part{
                     HudPart::CatalogPanel=>layout.catalog,
                     HudPart::CatalogTitle=>Rect::new(layout.catalog.min.x+4.,layout.catalog.min.y+6.,layout.catalog.max.x-4.,layout.catalog.min.y+28.),
                     HudPart::CatalogCell(i)=>layout.catalog_cells[i],
                     HudPart::CatalogCount(i)=>{let r=layout.catalog_cells[i];Rect::new(r.min.x,r.max.y-12.,r.max.x,r.max.y)},
-                    HudPart::CatalogNav(i)|HudPart::CatalogNavBack(i)=>layout.catalog_nav[i],_=>unreachable!()
+                    HudPart::CatalogNav(i)|HudPart::CatalogNavBack(i)=>layout.catalog_nav[i],
+                    HudPart::CatalogFilter(i)|HudPart::CatalogFilterBack(i)=>layout.catalog_filters[i],_=>unreachable!()
                 };place(&mut node,rect);
+                if let HudPart::CatalogFilterBack(i)=*part{set_bg(bg,if hotbar.bag_filter as usize==i{Color::srgb(0.25,0.43,0.46)}else{Color::srgb(0.16,0.23,0.30)});}
                 if let Some(mut v)=vis{let wanted=if hotbar.catalog_open{Visibility::Inherited}else{Visibility::Hidden};if *v!=wanted{*v=wanted;}}
             }
             HudPart::ViewModel=>place(&mut node,layout.hand),
@@ -409,6 +428,13 @@ pub fn update_hud(
             HudPart::CrossShadowV=>place(&mut node,Rect::new(w/2.0-2.0,h/2.0-10.0,w/2.0+2.0,h/2.0+10.0)),
             HudPart::HotbarBack=>{let a=layout.slots[0];let b=layout.slots[8];place(&mut node,Rect::new(a.min.x-3.,a.min.y-3.,b.max.x+3.,b.max.y+3.));},
             HudPart::HotbarSlot(i)=>place(&mut node,layout.slots[i]),
+            HudPart::Durability(i)=>{
+                let r=layout.slots[i];let d=hotbar.durability(hotbar.visible_slot(i));
+                let fraction=d.map(|(left,max)|left as f32/max as f32).unwrap_or(0.);
+                place(&mut node,Rect::new(r.min.x+3.,r.max.y-4.,r.min.x+3.+(r.width()-6.)*fraction,r.max.y-2.));
+                set_bg(bg,if fraction>0.25{Color::srgb(0.31,0.72,0.53)}else{Color::srgb(0.92,0.50,0.31)});
+                if let Some(mut v)=vis{let want=if d.is_some(){Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
+            }
             HudPart::HotbarSelection=>place(&mut node,layout.slots[hotbar.selected.min(8)]),
             HudPart::Count(i) => { let r=layout.slots[i]; place(&mut node, Rect::new(r.min.x+r.width()*0.35,r.max.y-12.0,r.max.x,r.max.y)); }
             HudPart::Page => place(&mut node,layout.page),
@@ -498,20 +524,21 @@ pub fn update_hud(
     let pages=book.len().div_ceil(6).max(1);
     for (part, mut text, mut color) in &mut texts {
         match *part {
-            HudPart::BookTitle=>{let line=format!("Crafting  {}/{}  •  Select a recipe, then MAKE",hotbar.recipe_page.min(pages-1)+1,pages);if text.0!=line{text.0=line;}}
+            HudPart::BookTitle=>{let line=format!("Recipes  {}/{}  •  Select then MAKE",hotbar.recipe_page.min(pages-1)+1,pages);if text.0!=line{text.0=line;}}
             HudPart::BookRow(i)=>{
                 let r=book.get(hotbar.recipe_page.min(pages-1)*6+i);
                 let line=r.map(|r|{
                     let b=crate::blocks::Block::from_u8;
                     let extra=r.extra.map(|(id,n)|format!(" + {n} {}",b(id).name())).unwrap_or_default();
-                    format!("{} {} {}{} → {} {}{}",if hotbar.has_ingredients(*r){"Ready"}else{"Need"},r.cost,b(r.input).name(),extra,r.amount,b(r.output).name(),crate::player::recipe_station(*r).map(|b|format!(" @ {}",b.name())).unwrap_or_default())
+                    format!("{} × {}  ·  {} {} {}{}{}",r.amount,b(r.output).name(),if hotbar.has_ingredients(*r){"Ready"}else{"Need"},r.cost,b(r.input).name(),extra,crate::player::recipe_station(*r).map(|b|format!(" @ {}",b.name())).unwrap_or_default())
                 }).unwrap_or_default();
                 if text.0!=line{text.0=line;}
                 let wanted=if r.is_some_and(|r|hotbar.has_ingredients(*r)){Color::srgb(0.70,0.92,0.69)}else{Color::srgb(0.76,0.79,0.84)};
                 if color.0!=wanted{color.0=wanted;}
             }
-            HudPart::BookNav(i)=>{let line=["← Previous","Close","Next →"][i];if text.0!=line{text.0=line.into();}}
+            HudPart::BookNav(i)=>{let line=["Previous",if hotbar.recipe_filter{"Show all"}else{"Owned only"},"Close","Next"][i];if text.0!=line{text.0=line.into();}}
             HudPart::CatalogTitle=>{let line=format!("{}  •  {}/{}  •  Choose slot {}, then item",if hotbar.survival{"Supplies"}else{"Creative library"},hotbar.bag_page+1,hotbar.bag_count(),hotbar.selected+1);if text.0!=line{text.0=line;}}
+            HudPart::CatalogFilter(i)=>{let line=["All","Building","Ocean","Gear"][i];if text.0!=line{text.0=line.into();}}
             HudPart::CatalogNav(i)=>{let line=["Previous","Clear slot","Close","Next"][i];if text.0!=line{text.0=line.into();}}
             HudPart::CatalogCount(i)=>{let n=if hotbar.survival{bag.get(hotbar.bag_page*27+i).map(|b|hotbar.count(*b).to_string()).unwrap_or_default()}else{String::new()};if text.0!=n{text.0=n;}}
             HudPart::Count(i) => { let count=hotbar.count(hotbar.slot_block(i));let n=if hotbar.survival&&count>0 {count.to_string()}else{String::new()}; if text.0!=n{text.0=n;} }
@@ -598,12 +625,14 @@ pub fn update_item_images(
     hotbar:Res<Hotbar>, atlas:Res<Atlas>, mut nodes:Query<(&mut ImageNode,&HudPart)>,
 ){
     let held=hotbar.visible_slot(hotbar.selected);
-    let bag=if hotbar.catalog_open{hotbar.bag_items()}else{Vec::new()};
+    let bag=if hotbar.catalog_open{hotbar.catalog_items()}else{Vec::new()};
+    let book=if hotbar.recipe_book{hotbar.book_recipes()}else{Vec::new()};
     for (mut image,part) in &mut nodes{
         let desired=match *part{
             HudPart::HotbarSlot(i)=>&atlas.icons[hotbar.visible_slot(i) as usize],
             HudPart::ViewModel=>&atlas.hands[held as usize],
             HudPart::CatalogCell(i)=>&atlas.icons[bag.get(hotbar.bag_page*27+i).copied().unwrap_or(Block::Air) as usize],
+            HudPart::BookIcon(i,j)=>{let b=book.get(hotbar.recipe_page*6+i).map(|r|match j{0=>r.input,1=>r.extra.map(|(id,_)|id).unwrap_or(0),_=>r.output}).unwrap_or(0);&atlas.icons[b as usize]},
             _=>continue
         };
         if image.image!=*desired{image.image=desired.clone();}
@@ -612,8 +641,9 @@ pub fn update_item_images(
 pub fn bag_click(layout:&Layout,p:Vec2,hotbar:&mut Hotbar){
     if let Some(i)=layout.slots.iter().position(|r|r.contains(p)){hotbar.select(i);return;}
     hotbar.bag_page=hotbar.bag_page.min(hotbar.bag_count()-1);
+    if let Some(i)=layout.catalog_filters.iter().position(|r|r.contains(p)){hotbar.bag_filter=i as u8;hotbar.bag_page=0;return;}
     if let Some(i)=layout.catalog_cells.iter().position(|r|r.contains(p)){
-        if let Some(b)=hotbar.bag_items().get(hotbar.bag_page*27+i).copied(){
+        if let Some(b)=hotbar.catalog_items().get(hotbar.bag_page*27+i).copied(){
             if hotbar.assign(b){info!("ESTUARY_ASSIGN slot={} item={}",hotbar.selected,b as u8);}
         }
     }else if let Some(i)=layout.catalog_nav.iter().position(|r|r.contains(p)){
@@ -631,4 +661,15 @@ mod estuary_layout_tests{
             assert!(l.catalog.max.y<l.slots[0].min.y);
         }
     }
+}
+
+pub fn book_click(layout:&Layout,p:Vec2,hotbar:&mut Hotbar){
+    let rows=hotbar.book_recipes();let pages=rows.len().div_ceil(6).max(1);
+    hotbar.recipe_page=hotbar.recipe_page.min(pages-1);
+    if let Some(i)=layout.book_rows.iter().position(|r|r.contains(p)){
+        if let Some(r)=rows.get(hotbar.recipe_page*6+i){hotbar.choose_recipe(*r);info!("EXPANSE_RECIPE {}",r.output);}
+    }else if layout.book_nav[0].contains(p){hotbar.recipe_page=hotbar.recipe_page.saturating_sub(1);}
+    else if layout.book_nav[1].contains(p){hotbar.recipe_filter=!hotbar.recipe_filter;hotbar.recipe_page=0;}
+    else if layout.book_nav[2].contains(p)||!layout.book.contains(p){hotbar.recipe_book=false;}
+    else if layout.book_nav[3].contains(p){hotbar.recipe_page=(hotbar.recipe_page+1).min(pages-1);}
 }
