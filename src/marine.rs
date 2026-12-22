@@ -270,12 +270,12 @@ pub fn tick(
     let radius=5.0+hash2(clock.serial as i32,world.seed as i32,142)*9.0;
     let x=(pos.x+a.cos()*radius).floor() as i32;let z=(pos.z+a.sin()*radius).floor() as i32;
     let h=world.column_height(x,z);
-    if h>SEA-4{return;}
-    let y=(pos.y-1.0).clamp(h as f32+1.8,SEA as f32-1.2);
+    if h>world.sea_level()-4{return;}
+    let y=(pos.y-1.0).clamp(h as f32+1.8,world.sea_level() as f32-1.2);
     let center=Vec3::new(x as f32+0.5,y,z as f32+0.5);
     if !swim_clear(&world,center){return;}
     let roll=hash2(clock.serial as i32,world.seed as i32,143);
-    let species=if h<11&&roll<0.16&&predators<MAX_PREDATORS{Species::ReefStalker}
+    let species=if h<world.sea_level()-11&&roll<0.16&&predators<MAX_PREDATORS{Species::ReefStalker}
         else if world.generator>=4&&roll>0.87{Species::Shellback}else if world.generator>=4&&roll>0.73{Species::Needlefish}else if roll<0.22{Species::RibbonRay}else if roll<0.55{Species::Sunscale}else{Species::Silverfin};
     let group=if matches!(species,Species::Silverfin|Species::Sunscale){MAX_SPAWN_GROUP}else{1};
     for i in 0..group.min(MAX_MARINE-count){

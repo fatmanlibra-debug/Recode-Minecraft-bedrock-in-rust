@@ -12,7 +12,7 @@ use crate::sky::TimeOfDay;
 use crate::touch::StickVis;
 
 /// Single source of truth for UI geometry, shared by drawing and touch hit-testing.
-pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials","Homestead"];
+pub const PAGE_NAMES:[&str;PAGE_COUNT]=["Building","Stone & ores","Woodlands","Decorations","Reef flora","Ocean gear","Salvage","Diving tools","Workshop","Island materials","Homestead","Expedition"];
 
 pub struct Layout {
     pub w: f32,
@@ -32,6 +32,9 @@ pub struct Layout {
     pub hand:Rect,
     pub catalog:Rect,
     pub catalog_pages:[Rect;PAGE_COUNT],
+    pub book:Rect,
+    pub book_rows:[Rect;6],
+    pub book_nav:[Rect;3],
 }
 
 impl Layout {
@@ -67,6 +70,12 @@ impl Layout {
             let y=catalog.min.y+32.0+(i/3) as f32*rh;
             Rect::new(x,y,x+rw,y+rh-3.0)
         });
+        let bw=(w*0.92).min(620.0);
+        let bh=(h-50.0).min(340.0).max(186.0);
+        let book=Rect::new((w-bw)/2.0,(h-bh)/2.0,(w+bw)/2.0,(h+bh)/2.0);
+        let row_h=(bh-68.0)/6.0;
+        let book_rows=std::array::from_fn(|i|{let y=book.min.y+30.0+i as f32*row_h;Rect::new(book.min.x+6.0,y,book.max.x-6.0,y+row_h-2.0)});
+        let book_nav=std::array::from_fn(|i|{let x=book.min.x+6.0+i as f32*(bw-12.0)/3.0;Rect::new(x,book.max.y-32.0,x+(bw-12.0)/3.0-3.0,book.max.y-6.0)});
         Self {
             w,
             h,
@@ -76,13 +85,14 @@ impl Layout {
             down,
             sprint, page, craft, recipe,eat,action,
             stick_radius: (h * 0.16).clamp(40.0, 90.0),
-            slot,hand,catalog,catalog_pages,
+            slot,hand,catalog,catalog_pages,book,book_rows,book_nav,
         }
     }
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum HudPart {
+    BookPanel,BookTitle,BookRow(usize),BookNav(usize),
     CatalogPanel,
     CatalogTitle,
     CatalogPage(usize),
@@ -200,9 +210,18 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
             BorderRadius::all(Val::Px(4.0)),GlobalZIndex(47),Visibility::Hidden,HudPart::CatalogPage(i)))
             .with_children(|p|{p.spawn((Text::new(*name),TextFont{font_size:13.0,..default()},TextColor(Color::WHITE)));});
     }
+    commands.spawn((Node{position_type:PositionType::Absolute,border:UiRect::all(Val::Px(1.0)),..default()},
+        BackgroundColor(Color::srgb(0.065,0.12,0.14)),BorderColor(Color::srgb(0.45,0.65,0.58)),
+        BorderRadius::all(Val::Px(8.0)),GlobalZIndex(60),Visibility::Hidden,HudPart::BookPanel));
+    // Fixed, reusable nodes: no per-frame texture or mesh allocation.
+    for (part,size) in std::iter::once((HudPart::BookTitle,14.0)).chain((0..6).map(|i|(HudPart::BookRow(i),12.0))).chain((0..3).map(|i|(HudPart::BookNav(i),13.0))){
+        commands.spawn((Text::new(""),TextFont{font_size:size,..default()},TextColor(Color::WHITE),
+            TextLayout::new_with_justify(JustifyText::Center),Node{position_type:PositionType::Absolute,..default()},
+            GlobalZIndex(62),Visibility::Hidden,part));
+    }
     button(&mut commands,HudPart::Page,"BLOCKS");
     button(&mut commands,HudPart::Craft,"MAKE");
-    button(&mut commands,HudPart::Recipe,"RECIPE");
+    button(&mut commands,HudPart::Recipe,"CRAFTS");
     button(&mut commands,HudPart::Eat,"EAT");
     button(&mut commands,HudPart::Action,"USE");
     text_node(&mut commands,HudPart::RecipeInfo,11.0,"");
@@ -308,10 +327,13 @@ pub fn update_hud(
         *logged_size=size;let scale=window.scale_factor();
         info!("CLEARWATER_HUD_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.slots[0].min.x*scale,layout.slots[0].min.y*scale,layout.slots[8].max.x*scale,layout.slots[8].max.y*scale);
-        info!("ARCHIPELAGO_PICKER {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,((layout.page.min.x+layout.page.max.x)*0.5)*scale,((layout.page.min.y+layout.page.max.y)*0.5)*scale,((layout.catalog_pages[10].min.x+layout.catalog_pages[10].max.x)*0.5)*scale,((layout.catalog_pages[10].min.y+layout.catalog_pages[10].max.y)*0.5)*scale);
+        info!("ARCHIPELAGO_PICKER {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,((layout.page.min.x+layout.page.max.x)*0.5)*scale,((layout.page.min.y+layout.page.max.y)*0.5)*scale,((layout.catalog_pages[11].min.x+layout.catalog_pages[11].max.x)*0.5)*scale,((layout.catalog_pages[11].min.y+layout.catalog_pages[11].max.y)*0.5)*scale);
         info!("HOMESTEAD_ACTION {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             (layout.action.min.x+layout.action.max.x)*0.5*scale,(layout.action.min.y+layout.action.max.y)*0.5*scale,
             (layout.craft.min.x+layout.craft.max.x)*0.5*scale,(layout.craft.min.y+layout.craft.max.y)*0.5*scale);
+        info!("EXPANSE_BOOK_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
+            (layout.recipe.min.x+layout.recipe.max.x)*0.5*scale,(layout.recipe.min.y+layout.recipe.max.y)*0.5*scale,
+            (layout.book_rows[0].min.x+layout.book_rows[0].max.x)*0.5*scale,(layout.book_rows[0].min.y+layout.book_rows[0].max.y)*0.5*scale);
         info!("MEADOW_VIEW_RECT {} {} {:.2} {:.2} {:.2} {:.2}",size.0,size.1,
             layout.hand.min.x*scale,layout.hand.min.y*scale,layout.hand.max.x*scale,layout.hand.max.y*scale);
     }
@@ -343,6 +365,15 @@ pub fn update_hud(
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
+            HudPart::BookPanel|HudPart::BookTitle|HudPart::BookRow(_)|HudPart::BookNav(_)=>{
+                let rect=match *part{
+                    HudPart::BookPanel=>layout.book,
+                    HudPart::BookTitle=>Rect::new(layout.book.min.x+4.,layout.book.min.y+4.,layout.book.max.x-4.,layout.book.min.y+26.),
+                    HudPart::BookRow(i)=>layout.book_rows[i],
+                    HudPart::BookNav(i)=>layout.book_nav[i],_=>unreachable!()
+                };place(&mut node,rect);
+                if let Some(mut v)=vis{let want=if hotbar.recipe_book{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
+            }
             HudPart::CatalogPanel|HudPart::CatalogTitle|HudPart::CatalogPage(_)=>{
                 let rect=match *part{
                     HudPart::CatalogPanel=>layout.catalog,
@@ -442,8 +473,23 @@ pub fn update_hud(
     if refresh_debug {
         *debug_timer = 0.0;
     }
+    let book=if hotbar.recipe_book {hotbar.book_recipes()} else {Vec::new()};
+    let pages=book.len().div_ceil(6).max(1);
     for (part, mut text, mut color) in &mut texts {
         match *part {
+            HudPart::BookTitle=>{let line=format!("Crafting  {}/{}  •  Select a recipe, then MAKE",hotbar.recipe_page.min(pages-1)+1,pages);if text.0!=line{text.0=line;}}
+            HudPart::BookRow(i)=>{
+                let r=book.get(hotbar.recipe_page.min(pages-1)*6+i);
+                let line=r.map(|r|{
+                    let b=crate::blocks::Block::from_u8;
+                    let extra=r.extra.map(|(id,n)|format!(" + {n} {}",b(id).name())).unwrap_or_default();
+                    format!("{} {} {}{} → {} {}{}",if hotbar.has_ingredients(*r){"Ready"}else{"Need"},r.cost,b(r.input).name(),extra,r.amount,b(r.output).name(),crate::player::recipe_station(*r).map(|b|format!(" @ {}",b.name())).unwrap_or_default())
+                }).unwrap_or_default();
+                if text.0!=line{text.0=line;}
+                let wanted=if r.is_some_and(|r|hotbar.has_ingredients(*r)){Color::srgb(0.70,0.92,0.69)}else{Color::srgb(0.76,0.79,0.84)};
+                if color.0!=wanted{color.0=wanted;}
+            }
+            HudPart::BookNav(i)=>{let line=["← Previous","Close","Next →"][i];if text.0!=line{text.0=line.into();}}
             HudPart::Count(i) => { let n=if hotbar.survival { hotbar.count(HOTBAR[hotbar.page*9+i]).to_string() } else { String::new() }; if text.0!=n {text.0=n;} }
             HudPart::Health => {if refresh_debug || text.0.is_empty() {
                 let line=if protection.0 {"TEMPORARY SESSION - SAVE PROTECTED".to_string()} else if hotbar.survival {format!("Survival  |  {} {}/{}{}",PAGE_NAMES[hotbar.page],hotbar.page+1,PAGE_COUNT,if hotbar.protection()>0.0{format!(" | Armor {:.0}%",hotbar.protection()*100.0)}else{String::new()})}

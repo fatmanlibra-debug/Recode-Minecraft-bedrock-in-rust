@@ -1,6 +1,6 @@
 //! Original farming, persistent storage, and camp mechanics.
 use bevy::prelude::*;
-use crate::{blocks::{Block,HOTBAR},player::{Hotbar,Player,PlayerInput,Selection,SpawnPoint},sky::TimeOfDay,world::{chunk_of,DirtyChunks,VoxelWorld,HEIGHT}};
+use crate::{blocks::{Block,HOTBAR},player::{Hotbar,Player,PlayerInput,Selection,SpawnPoint},sky::TimeOfDay,world::{chunk_of,DirtyChunks,VoxelWorld}};
 
 const STORAGE_TYPES:usize=9;
 const STORAGE_STACK:u16=99;
@@ -40,7 +40,7 @@ fn irrigated(world:&VoxelWorld,p:IVec3)->bool{
     (-4i32..=4).any(|dx|(-4i32..=4).any(|dz|dx.abs()+dz.abs()<=4&&[0,-1].iter().any(|&dy|world.get(p+IVec3::new(dx,dy,dz)).is_water())))
 }
 fn open_sky(world:&VoxelWorld,p:IVec3)->bool{
-    (p.y+1..HEIGHT).all(|y|!world.get(IVec3::new(p.x,y,p.z)).is_solid())
+    (p.y+1..world.height_limit()).all(|y|!world.get(IVec3::new(p.x,y,p.z)).is_solid())
 }
 fn advance_crop(world:&VoxelWorld,p:IVec3)->Option<Block>{
     if world.get(p-IVec3::Y)!=Block::TilledEarth{return None}
@@ -118,7 +118,7 @@ pub fn interact(mut input:ResMut<PlayerInput>,mut h:ResMut<Hotbar>,selection:Res
     if !input.action{return}
     if target==Block::CampMat{
         input.action=false;
-        if pos.y<HEIGHT-2&&world.get(pos+IVec3::Y)==Block::Air&&world.get(pos+IVec3::Y*2)==Block::Air{
+        if pos.y<world.height_limit()-2&&world.get(pos+IVec3::Y)==Block::Air&&world.get(pos+IVec3::Y*2)==Block::Air{
             world.camp=Some(pos);spawn.0=pos.as_vec3()+Vec3::new(0.5,1.0,0.5);
             notify(&mut h,"Camp saved as respawn point.");
         }else{notify(&mut h,"Camp needs two clear blocks above it.");}
@@ -133,7 +133,7 @@ pub fn interact(mut input:ResMut<PlayerInput>,mut h:ResMut<Hotbar>,selection:Res
     }else if selected==Block::SeedPouch{
         input.action=false;
         let plant=pos+IVec3::Y;
-        if target==Block::TilledEarth&&world.get(plant)==Block::Air&&plant.y<HEIGHT&&h.consume(Block::SeedPouch){
+        if target==Block::TilledEarth&&world.get(plant)==Block::Air&&plant.y<world.height_limit()&&h.consume(Block::SeedPouch){
             dirty.0.extend(world.set_block(plant,Block::CropShoot));notify(&mut h,"Seed planted. Needs sunlight and nearby water.");
         }else{notify(&mut h,"Plant seeds on clear tilled earth.")}
     }

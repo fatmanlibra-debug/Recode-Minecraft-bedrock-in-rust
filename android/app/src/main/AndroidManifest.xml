@@ -3,6 +3,7 @@
     <uses-feature android:name="android.hardware.vulkan.level" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <queries>
+        <package android:name="com.voxelwild.homestead013" />
         <package android:name="com.voxelwild.archipelago012" />
         <package android:name="com.voxelwild.legacy06" />
         <package android:name="com.voxelwild.game" />

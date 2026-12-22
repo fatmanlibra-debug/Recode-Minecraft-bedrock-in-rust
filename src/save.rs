@@ -34,6 +34,7 @@ struct SaveData {
     #[serde(default)] inventory_depths: [u16;10],
     #[serde(default)] inventory_islands: [u16;18],
     #[serde(default)] inventory_homestead: [u16;13],
+    #[serde(default)] inventory_expanse:[u16;9],
     #[serde(default)] storage: Vec<([i32;3],Vec<(u8,u16)>)>,
     #[serde(default)] camp: Option<[i32;3]>,
     #[serde(default)] equipped: Option<u8>,
@@ -47,13 +48,13 @@ pub struct SaveProtection(pub bool);
 
 fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
-    if d.generator>4 {return Err("World requires a newer terrain generator".into());}
-    if d.edits.iter().any(|(_,id)|*id as usize>=BLOCK_COUNT){return Err("World contains blocks from a newer engine".into());}
+    if d.generator>5 {return Err("World requires a newer terrain generator".into());}
+    if d.edits.iter().any(|(p,id)|*id as usize>=BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
     let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
     let mut seen=std::collections::HashSet::new();
     for (pos,slots) in &d.storage {
         if !seen.insert(*pos)||edits.get(pos)!=Some(&(Block::SupplyCrate as u8))||slots.len()>9
-            ||pos[1]<0||pos[1]>=crate::world::HEIGHT||pos[0].unsigned_abs()>=1_000_000||pos[2].unsigned_abs()>=1_000_000{
+            ||pos[1]<0||pos[1]>=crate::world::height_limit(d.generator)||pos[0].unsigned_abs()>=1_000_000||pos[2].unsigned_abs()>=1_000_000{
             return Err("Invalid supply crate location or capacity".into())
         }
         let mut ids=std::collections::HashSet::new();
@@ -62,7 +63,7 @@ fn parse_world(text:&str)->Result<SaveData,String>{
         }
     }
     if let Some(pos)=d.camp {
-        if edits.get(&pos)!=Some(&(Block::CampMat as u8))||pos[1]<0||pos[1]>=crate::world::HEIGHT-2
+        if edits.get(&pos)!=Some(&(Block::CampMat as u8))||pos[1]<0||pos[1]>=crate::world::height_limit(d.generator)-2
             ||pos[0].unsigned_abs()>=1_000_000||pos[2].unsigned_abs()>=1_000_000{
             return Err("Invalid camp marker".into())
         }
@@ -99,7 +100,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     commands.insert_resource(SaveProtection(protected));
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     // Old RON saves omit generator and therefore always regenerate legacy terrain.
-    let generator=save.as_ref().map(|s|s.generator.min(4)).unwrap_or(config.generator);
+    let generator=save.as_ref().map(|s|s.generator.min(5)).unwrap_or(config.generator);
+    info!("EXPANSE_WORLD generator={} height={} sea={}",generator,crate::world::height_limit(generator),crate::world::sea_level(generator));
     let mut world = VoxelWorld::new(seed,generator);
     if let Some(ref s)=save {
         for (p,b) in &s.edits {world.add_edit(IVec3::new(p[0],p[1],p[2]),Block::from_u8(*b));}
@@ -111,7 +113,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     world.ensure_chunk(crate::world::chunk_of(spawn.floor().as_ivec3()));
     // Move the respawn above any tree/structure at the chosen dry column.
     let cell=spawn.floor().as_ivec3();
-    for y in cell.y..crate::world::HEIGHT {
+    for y in cell.y..world.height_limit() {
         let p=IVec3::new(cell.x,y,cell.z);
         if !world.get(p).is_solid() && !world.get(p+IVec3::Y).is_solid() && world.get(p-IVec3::Y).is_solid() {
             spawn.y=y as f32;break;
@@ -130,7 +132,8 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
         inventory[39..66].copy_from_slice(&s.inventory_aquatic.map(|n|n.min(999)));
         inventory[66..76].copy_from_slice(&s.inventory_depths.map(|n|n.min(999)));
         inventory[76..94].copy_from_slice(&s.inventory_islands.map(|n|n.min(999)));
-        inventory[94..].copy_from_slice(&s.inventory_homestead.map(|n|n.min(999)));
+        inventory[94..107].copy_from_slice(&s.inventory_homestead.map(|n|n.min(999)));
+        inventory[107..].copy_from_slice(&s.inventory_expanse.map(|n|n.min(999)));
         InitialState {
             pos: if s.pos.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.0) { Vec3::from(s.pos) } else { spawn },
             yaw: if s.yaw.is_finite() { s.yaw } else { 0.0 },
@@ -207,7 +210,8 @@ fn write_save(
         inventory_aquatic: hotbar.inventory[39..66].try_into().expect("Tides inventory length"),
         inventory_depths: hotbar.inventory[66..76].try_into().expect("Depths inventory length"),
         inventory_islands: hotbar.inventory[76..94].try_into().expect("Islands inventory length"),
-        inventory_homestead:hotbar.inventory[94..].try_into().expect("Homestead inventory length"),
+        inventory_homestead:hotbar.inventory[94..107].try_into().expect("Homestead inventory length"),
+        inventory_expanse:hotbar.inventory[107..].try_into().expect("Expanse inventory length"),
         storage:world.storage.iter().filter(|(_,slots)|!slots.is_empty()).map(|(p,slots)|(p.to_array(),slots.clone())).collect(),
         camp:world.camp.map(|p|p.to_array()),
         equipped:hotbar.equipped.filter(|&b|hotbar.count(b)>0).map(|b|b as u8),

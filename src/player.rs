@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::render::camera::Projection;
 
 use crate::blocks::{hash2, Block, HOTBAR, BLOCK_COUNT, PAGE_COUNT};
-use crate::world::{raycast, DirtyChunks, RenderDist, VoxelWorld, HEIGHT};
+use crate::world::{raycast, DirtyChunks, RenderDist, VoxelWorld};
 
 const HALF_W: f32 = 0.3;
 const BODY_H: f32 = 1.8;
@@ -53,13 +53,15 @@ pub struct Hotbar {
     pub recipes: Vec<crate::launch::Recipe>,
     pub recipe_cursor: usize,
     pub catalog_open: bool,
+    pub recipe_book:bool,
+    pub recipe_page:usize,
     pub equipped: Option<Block>,
     pub mining: Option<(IVec3,Block,Block,u8)>,
     pub notice: String,
 }
 
 impl Default for Hotbar {
- fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,equipped:None,mining:None,notice:String::new()}}
+ fn default()->Self{Self{selected:0,label_timer:0.0,page:0,survival:false,inventory:[0;BLOCK_COUNT],recipes:Vec::new(),recipe_cursor:0,catalog_open:false,recipe_book:false,recipe_page:0,equipped:None,mining:None,notice:String::new()}}
 }
 impl Hotbar {
     pub fn select(&mut self, i: usize) {
@@ -78,6 +80,20 @@ impl Hotbar {
         let id=self.block() as u8;
         let n=self.recipes.iter().filter(|r|r.input==id).count();
         if n==0 {None} else {self.recipes.iter().filter(|r|r.input==id).nth(self.recipe_cursor%n).copied()}
+    }
+    pub fn has_ingredients(&self,r:crate::launch::Recipe)->bool{
+        self.inventory[r.input as usize]>=r.cost&&r.extra.is_none_or(|(id,c)|self.inventory[id as usize]>=c)
+            &&self.inventory[r.output as usize]<=999-r.amount
+    }
+    pub fn book_recipes(&self)->Vec<crate::launch::Recipe>{
+        let mut rows:Vec<_>=self.recipes.iter().copied().filter(|r|HOTBAR.iter().any(|b|*b as u8==r.input)).collect();
+        rows.sort_by_key(|r|(!self.has_ingredients(*r),r.output,r.input,r.cost));
+        rows.dedup();rows
+    }
+    pub fn choose_recipe(&mut self,r:crate::launch::Recipe)->bool{
+        let Some(i)=HOTBAR.iter().position(|b|*b as u8==r.input) else{return false};
+        let Some(j)=self.recipes.iter().filter(|x|x.input==r.input).position(|x|*x==r)else{return false};
+        self.choose_page(i/9);self.select(i%9);self.recipe_cursor=j;self.recipe_book=false;true
     }
     pub fn next_recipe(&mut self){self.recipe_cursor=self.recipe_cursor.wrapping_add(1);self.notice.clear();self.label_timer=3.0;}
     pub fn craft(&mut self) {
@@ -439,7 +455,7 @@ pub fn player_physics(
         feet = spawn.0;
         p.vel = Vec3::ZERO;
     }
-    feet.y = feet.y.min(HEIGHT as f32 + 100.0);
+    feet.y = feet.y.min(world.height_limit() as f32 + 100.0);
     tf.translation = feet + Vec3::Y * EYE;
 }
 
@@ -490,7 +506,7 @@ fn mining_pulses(block:Block,tool:Block)->Option<u8>{
     })
 }
 pub fn recipe_station(r:crate::launch::Recipe)->Option<Block>{
-    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93|94|98|100|101=>Some(Block::Workbench),97|102=>Some(Block::Kiln),_=>None}
+    match r.output {81|82|85|87=>Some(Block::Kiln),77..=80|86|88..=90|92|93|94|98|100|101|112|113=>Some(Block::Workbench),97|102|108|114|115=>Some(Block::Kiln),_=>None}
 }
 fn near_station(world:&VoxelWorld,eye:Vec3,station:Block)->bool {
     let p=eye.floor().as_ivec3();
@@ -564,7 +580,7 @@ pub fn block_interaction(
         let feet = tf.translation - Vec3::Y * EYE;
         if (cur == Block::Air || cur == Block::Water)
             && target.y >= 0
-            && target.y < HEIGHT
+            && target.y < world.height_limit()
             && world.chunks.contains_key(&crate::world::chunk_of(target))
             && !overlaps_player(feet, target)
         {
@@ -645,7 +661,7 @@ mod inventory_tests {
         h.craft();assert_eq!(h.count(Block::Planks),0);
         h.add(Block::Log,1);h.craft();assert_eq!(h.count(Block::Log),0);assert_eq!(h.count(Block::Planks),4);
         h.cycle_page();h.select(8);assert_eq!(h.block(),Block::Moss);h.select(999);assert_eq!(h.selected,8);
-        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::HearthTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
+        h.cycle_page();assert_eq!(h.block(),Block::Basalt);h.cycle_page();assert_eq!(h.block(),Block::BerryBush);h.cycle_page();assert_eq!(h.block(),Block::ReefBrick);h.cycle_page();assert_eq!(h.block(),Block::DriedFish);h.cycle_page();assert_eq!(h.block(),Block::SeaSalt);h.cycle_page();assert_eq!(h.block(),Block::PolishedShell);h.cycle_page();assert_eq!(h.block(),Block::Kiln);h.cycle_page();assert_eq!(h.block(),Block::SlateTile);h.cycle_page();assert_eq!(h.block(),Block::HearthTile);h.cycle_page();assert_eq!(h.block(),Block::BasaltTile);h.cycle_page();assert_eq!(h.block(),Block::Bricks);assert_eq!(h.page,0);
         assert_eq!(LaunchConfig::default().slot,0);
         let mut h=Hotbar{survival:true,recipes:vec![Recipe::double(1,1,13,1,37,1)],..Default::default()};
         h.add(Block::Grass,1);h.craft();assert_eq!(h.count(Block::Grass),1);
@@ -668,5 +684,18 @@ mod salvage_tests {
         assert_eq!(h.count(Block::Pearl),999);
         assert_eq!(h.count(Block::TideCrystal),1);
         assert!(h.count(Block::Copper)>=2&&h.count(Block::Gold)>=1);
+    }
+}
+
+#[cfg(test)]
+mod recipe_book_tests{
+    use super::*;
+    use crate::{launch::Recipe,blocks::Block};
+    #[test]fn book_prioritizes_owned_ingredients_and_selects_correct_recipe(){
+        let a=Recipe::single(6,1,8,4);let b=Recipe::double(107,1,13,1,108,1);
+        let mut h=Hotbar{survival:true,recipes:vec![a,b],..Default::default()};
+        h.add(Block::RawGame,1);h.add(Block::Coal,1);
+        assert_eq!(h.book_recipes()[0],b);assert!(h.choose_recipe(b));assert_eq!(h.selected_recipe(),Some(b));
+        h.craft();assert_eq!(h.count(Block::Roast),1);assert_eq!(h.count(Block::RawGame),0);
     }
 }

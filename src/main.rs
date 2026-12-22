@@ -3,6 +3,7 @@ mod texture_art;
 mod launch;
 mod marine;
 mod homestead;
+mod wildlife;
 mod survival;
 mod hud;
 mod mods;
@@ -55,6 +56,7 @@ fn main() {
         .init_resource::<survival::Vitals>()
         .init_resource::<marine::MarineClock>()
         .init_resource::<marine::Fishing>()
+        .init_resource::<wildlife::WildlifeClock>()
         .init_resource::<player::Selection>()
         .init_resource::<world::DirtyChunks>()
         .init_resource::<world::LoadedChunks>()
@@ -68,7 +70,7 @@ fn main() {
         .add_systems(PreStartup, (blocks::setup_atlas, save::init_world))
         .add_systems(
             Startup,
-            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos, survival::setup, marine::setup),
+            (player::spawn_player, sky::setup_sky, hud::spawn_hud, player::setup_gizmos, survival::setup, marine::setup,wildlife::setup),
         )
         .add_systems(
             Update,
@@ -81,6 +83,7 @@ fn main() {
                 homestead::interact,
                 marine::tick,
                 survival::tick,
+                wildlife::tick,
                 player::block_interaction,
                 homestead::growth,
                 world::stream_chunks,

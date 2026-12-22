@@ -113,9 +113,18 @@ pub const T_TILLED_EARTH: usize = 104;
 pub const T_CROP_SHOOT: usize = 105;
 pub const T_CROP_YOUNG: usize = 106;
 pub const T_CROP_RIPE: usize = 107;
-pub const TILE_COUNT: usize = 108;
-pub const BLOCK_COUNT: usize = 107;
-pub const PAGE_COUNT: usize = 11;
+pub const T_RAW_GAME:usize=108;
+pub const T_ROAST:usize=109;
+pub const T_HIDE:usize=110;
+pub const T_BANDAGE:usize=111;
+pub const T_BERRY_PRESERVE:usize=112;
+pub const T_TRAIL_MARKER:usize=113;
+pub const T_BEACON_STONE:usize=114;
+pub const T_SILT_BRICK:usize=115;
+pub const T_BASALT_TILE:usize=116;
+pub const TILE_COUNT: usize = 117;
+pub const BLOCK_COUNT: usize = 116;
+pub const PAGE_COUNT: usize = 12;
 /// Every tile lives in a 32x32 cell with an 8px replicated border so mipmaps never bleed
 /// neighbouring tiles into each other.
 pub const CELL: usize = 32;
@@ -242,6 +251,16 @@ pub enum Block {
     CropShoot = 104,
     CropYoung = 105,
     CropRipe = 106,
+    RawGame=107,
+    Roast=108,
+    Hide=109,
+    Bandage=110,
+    BerryPreserve=111,
+    TrailMarker=112,
+    BeaconStone=113,
+    SiltBrick=114,
+    BasaltTile=115,
+
 
 
 }
@@ -353,6 +372,15 @@ pub const HOTBAR: [Block; PAGE_COUNT * 9] = [
     Block::ReedVest,
     Block::IronVest,
     Block::HearthTile,
+    Block::RawGame,
+    Block::Roast,
+    Block::Hide,
+    Block::Bandage,
+    Block::BerryPreserve,
+    Block::TrailMarker,
+    Block::BeaconStone,
+    Block::SiltBrick,
+    Block::BasaltTile,
 ];
 
 impl Block {
@@ -464,6 +492,16 @@ impl Block {
             104 => Block::CropShoot,
             105 => Block::CropYoung,
             106 => Block::CropRipe,
+            107=>Block::RawGame,
+            108=>Block::Roast,
+            109=>Block::Hide,
+            110=>Block::Bandage,
+            111=>Block::BerryPreserve,
+            112=>Block::TrailMarker,
+            113=>Block::BeaconStone,
+            114=>Block::SiltBrick,
+            115=>Block::BasaltTile,
+
 
 
             _ => Block::Air,
@@ -479,9 +517,9 @@ impl Block {
     pub fn is_aquatic_plant(self) -> bool { matches!(self, Self::Kelp | Self::Seagrass | Self::AmberCoral | Self::RoseCoral | Self::IndigoCoral | Self::Shell) }
     pub fn is_crop(self)->bool {matches!(self,Self::CropShoot|Self::CropYoung|Self::CropRipe)}
     pub fn is_water(self) -> bool { self == Self::Water || self.is_aquatic_plant() }
-    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest) }
+    pub fn is_item(self) -> bool { matches!(self, Self::Pearl | Self::DiveMask | Self::Fish | Self::DriedFish | Self::Raft | Self::FishingRod | Self::SeaSalt | Self::ReefSpear | Self::WaterJar | Self::FishJar | Self::SoundingCompass | Self::DiveFins | Self::Bough | Self::StonePick | Self::IronPick | Self::Hatchet | Self::Cutlass | Self::IronIngot | Self::CopperIngot | Self::KelpCake | Self::Hoe | Self::SeedPouch | Self::Grain | Self::Flatbread | Self::ReedVest | Self::IronVest | Self::RawGame | Self::Roast | Self::Hide | Self::Bandage | Self::BerryPreserve) }
     pub fn is_placeable(self) -> bool { !self.is_item() && !matches!(self,Self::Air|Self::Bedrock|Self::Water|Self::SalvageCache|Self::TilledEarth|Self::CropShoot|Self::CropYoung|Self::CropRipe) }
-    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp) }
+    pub fn is_luminous(self) -> bool { matches!(self,Self::Lantern|Self::SeaLamp|Self::BeaconStone) }
 
     pub fn is_breakable(self) -> bool {
         !matches!(self, Block::Air | Block::Water | Block::Bedrock)
@@ -602,6 +640,16 @@ impl Block {
             Block::CropShoot => T_CROP_SHOOT,
             Block::CropYoung => T_CROP_YOUNG,
             Block::CropRipe => T_CROP_RIPE,
+            Block::RawGame=>T_RAW_GAME,
+            Block::Roast=>T_ROAST,
+            Block::Hide=>T_HIDE,
+            Block::Bandage=>T_BANDAGE,
+            Block::BerryPreserve=>T_BERRY_PRESERVE,
+            Block::TrailMarker=>T_TRAIL_MARKER,
+            Block::BeaconStone=>T_BEACON_STONE,
+            Block::SiltBrick=>T_SILT_BRICK,
+            Block::BasaltTile=>T_BASALT_TILE,
+
 
 
             Block::Air => T_STONE,
@@ -717,6 +765,16 @@ impl Block {
             Block::CropShoot => "Sungrain Shoot",
             Block::CropYoung => "Young Sungrain",
             Block::CropRipe => "Ripe Sungrain",
+            Block::RawGame=>"Fresh Game",
+            Block::Roast=>"Camp Roast",
+            Block::Hide=>"Speckled Hide",
+            Block::Bandage=>"Field Wrap",
+            Block::BerryPreserve=>"Berry Preserve",
+            Block::TrailMarker=>"Trail Marker",
+            Block::BeaconStone=>"Beacon Stone",
+            Block::SiltBrick=>"Silt Brick",
+            Block::BasaltTile=>"Basalt Tile",
+
 
 
         }

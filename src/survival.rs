@@ -1,6 +1,6 @@
 //! Minimal survival gameplay: inventory recipes, nighttime creatures, combat and respawn.
 use bevy::prelude::*;
-use crate::{blocks::{Block, hash2}, launch::{LaunchConfig,Recipe}, player::{Hotbar,InitialState,Player,PlayerInput,SpawnPoint,Selection}, sky::TimeOfDay, world::{VoxelWorld,HEIGHT,chunk_of}};
+use crate::{blocks::{Block, hash2}, launch::{LaunchConfig,Recipe}, player::{Hotbar,InitialState,Player,PlayerInput,SpawnPoint,Selection}, sky::TimeOfDay, world::{VoxelWorld,chunk_of}};
 
 #[derive(Resource)]
 pub struct Vitals { pub health: f32, pub hunger:f32, pub oxygen:f32, spawn_timer: f32, serial: u32 }
@@ -55,6 +55,8 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
         // establish a camp, then craft stronger defensive equipment.
         Recipe::double(4,2,76,2,94,1),Recipe::single(1,1,95,2),Recipe::single(38,1,95,2),
         Recipe::double(96,3,13,1,97,2),Recipe::double(8,6,82,1,98,1),
+        Recipe::double(107,1,13,1,108,1), Recipe::double(109,1,52,1,110,2), Recipe::double(38,3,63,1,111,2),
+        Recipe::double(8,2,82,1,112,2), Recipe::double(48,1,46,2,113,2), Recipe::double(16,4,13,1,114,4),Recipe::double(29,4,13,1,115,4),
         Recipe::double(52,3,62,1,99,1),Recipe::double(52,5,62,2,100,1),
         Recipe::double(81,5,62,2,101,1),Recipe::double(9,4,13,1,102,4),
 
@@ -72,7 +74,7 @@ pub fn setup(mut commands: Commands, init: Res<InitialState>, mut vitals: ResMut
 }
 fn ground(world:&VoxelWorld,x:i32,z:i32)->Option<f32> {
     if !world.chunks.contains_key(&chunk_of(IVec3::new(x,0,z))){return None;}
-    for y in (1..HEIGHT-2).rev() {
+    for y in (1..world.height_limit()-2).rev() {
         if world.get(IVec3::new(x,y,z)).is_solid()
             && world.get(IVec3::new(x,y+1,z))==Block::Air
             && world.get(IVec3::new(x,y+2,z))==Block::Air {
@@ -100,8 +102,11 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     vitals.oxygen=(vitals.oxygen+if submerged && !near_bell && world.vertical_current(camera.translation)<=0.0 {-drain*dt} else {7.0*dt}).clamp(0.0,20.0);
     let moving=input.move_axis.length()>0.15;
     vitals.hunger=(vitals.hunger-dt*(if moving&&input.sprint {0.10} else if moving {0.035} else {0.012})).max(0.0);
+    if input.action&&hotbar.has_selected(Block::Bandage)&&vitals.health<20.0{
+        if hotbar.consume(Block::Bandage){vitals.health=(vitals.health+4.0).min(20.0);hotbar.notice="Applied field wrap (+4 health)".into();hotbar.label_timer=3.0;input.action=false;}
+    }
     if input.eat && vitals.hunger<20.0 {
-        for (food,restore) in [(Block::Flatbread,9.0),(Block::KelpCake,8.0),(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
+        for (food,restore) in [(Block::Roast,10.0),(Block::BerryPreserve,7.0),(Block::RawGame,3.0),(Block::Flatbread,9.0),(Block::KelpCake,8.0),(Block::DriedFish,7.0),(Block::Fish,4.0),(Block::BerryBush,5.0),(Block::Kelp,2.0)] {
             if hotbar.consume(food) {
                 vitals.hunger=(vitals.hunger+restore).min(20.0);
                 hotbar.notice=format!("Ate {} (+{} food)",food.name(),restore);hotbar.label_timer=3.0;break;

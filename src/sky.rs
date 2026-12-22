@@ -110,6 +110,7 @@ pub fn setup_sky(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     config:Res<crate::launch::LaunchConfig>,
+    world:Res<VoxelWorld>,
 ) {
     let quad = meshes.add(Cuboid::new(40.0, 40.0, 1.0));
     let sun_mat = materials.add(StandardMaterial {
@@ -160,7 +161,7 @@ pub fn setup_sky(
         commands.spawn((
             Mesh3d(meshes.add(cloud_mesh(sx,sz))),
             MeshMaterial3d(cloud_mat.clone()),
-            Transform::from_xyz(x, 68.0, z),
+            Transform::from_xyz(x, if world.generator>=5{164.0}else{68.0}, z),
             Cloud { speed: 0.35 + hash2(i, 5, 7) * 0.45 },
         ));
     }
@@ -220,7 +221,7 @@ pub fn update_sky(
     }
     let end = (dist.0 * 16) as f32;
     let fog_col = sky.lerp(Vec3::new(0.075,0.30,0.42)*(0.55+0.45*day), transition.1);
-    let depth=(crate::world::SEA as f32+0.875-pt.translation.y).max(0.0);
+    let depth=(world.sea_level() as f32+0.875-pt.translation.y).max(0.0);
     let underwater_far=(29.0-depth*0.45).max(15.0);
     // Keep nearby surfaces legible at night; darken farther terrain through fog.
     let dry_start=end*(0.14+0.48*day);
