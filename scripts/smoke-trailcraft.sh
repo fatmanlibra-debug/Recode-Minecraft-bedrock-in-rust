@@ -2,12 +2,12 @@
 # Installs the APK, launches it, and verifies the game remains the foreground activity.
 set -euo pipefail
 APK="$1"
-PKG=com.voxelwild.trailcraft019
+PKG=com.voxelwild.coast020
 ACTIVITY="$PKG/com.example.rustvoxelsandbox.LauncherActivity"
 diagnose_failure() {
   adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
   adb logcat -d > smoke-logcat.txt || true
-  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.trailcraft019' smoke-logcat.txt | tail -100 || true
+  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.coast020' smoke-logcat.txt | tail -100 || true
   adb exec-out screencap -p > smoke-screenshot.png || true
   if [ -f locker.xml ]; then cat locker.xml; fi
 }

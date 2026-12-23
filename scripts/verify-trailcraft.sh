@@ -2,7 +2,7 @@
 # CI only. The two QA APKs were signed by the same key on one build runner.
 set -euo pipefail
 BASE="$1"; NEXT="$2"; FRONTIER="$3"; TIDES="$4"; MIGRATION="$5"; CLEARWATER="$6"; HORIZON="$7"
-QA=com.voxelwild.trailcraft019
+QA=com.voxelwild.coast020
 ESTUARY_ID=com.voxelwild.estuary015
 ESTUARY="${12}"
 EXPANSE_ID=com.voxelwild.expanse014
@@ -88,7 +88,7 @@ for pkg in "$QA" "$HORIZON_ID" "$MEADOW_ID" "$ARCHIPELAGO_ID" "$HOMESTEAD_ID" "$
   printf '%s' "$save_fixture" | adb shell "run-as $pkg sh -c 'cat > files/world_5.ron'"
 done
 adb install -r "$NEXT"
-adb shell dumpsys package "$QA" | grep 'versionCode=31' >/dev/null
+adb shell dumpsys package "$QA" | grep 'versionCode=33' >/dev/null
 for pkg in "${installed[@]}"; do
   actual=$(adb shell "run-as $pkg cat files/compatibility-sentinel.txt" | tr -d '\r')
   test "$actual" = "preserve-$pkg"
@@ -98,5 +98,5 @@ for pkg in "$QA" "$HORIZON_ID" "$MEADOW_ID" "$ARCHIPELAGO_ID" "$HOMESTEAD_ID" "$
   actual=$(adb shell "run-as $pkg cat files/world_5.ron" | tr -d '\r')
   test "$actual" = "$save_fixture"
 done
-echo 'UPGRADE PASS: versionCode 30 → 31; installed earlier apps and actual Horizon/Meadow/Archipelago/Homestead/new QA saves intact.'
+echo 'UPGRADE PASS: versionCode 32 → 33; installed earlier apps and actual Horizon/Meadow/Archipelago/Homestead/new QA saves intact.'
 bash scripts/smoke-trailcraft.sh "$NEXT"

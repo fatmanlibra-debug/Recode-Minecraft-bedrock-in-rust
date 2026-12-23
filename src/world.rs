@@ -1071,7 +1071,8 @@ fn water_vertex_tint(pad:&Padded,x:i32,y:i32,z:i32)->[f32;4]{
     let shallow=(1.0-depth/max_depth as f32).clamp(0.0,1.0);
     // Underlying texture is teal-blue. Deep water darkens red/green while
     // the shore retains its brighter hue; no changing texture phase.
-    [0.51+0.49*shallow,0.71+0.29*shallow,0.90+0.10*shallow,1.0]
+    let shelf=shallow.powi(4);
+    [0.13+0.87*shelf,0.14+0.86*shelf,0.53+0.47*shallow,0.98-0.31*shelf]
 }
 fn face_uv(face: Face, u: &[i32; 3], cu: i32, cv: i32) -> (f32, f32) {
     if face == Face::Side {

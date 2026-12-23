@@ -891,9 +891,9 @@ fn cube_pixel(config:&crate::launch::LaunchConfig,b:Block,fx:f32,fy:f32)->Option
 }
 fn hud_pixel(config:&crate::launch::LaunchConfig,b:Block,x:usize,y:usize)->[u8;4]{
     let n=HUD_TILE;
-    if x==0||y==0||x==n-1||y==n-1{return [91,108,124,255]}
+    if x==0||y==0||x==n-1||y==n-1{return if x==0||y==0{[125,151,149,255]}else{[25,39,44,255]}}
     if x==1||y==1||x==n-2||y==n-2{return [23,33,43,255]}
-    let bg=[41,53,65,255];
+    let bg=if y<20{[42,60,65,255]}else{[35,51,56,255]};
     if b==Block::Air{return bg;}
     if b.is_item() {
         if (7..33).contains(&x)&&(6..32).contains(&y){
@@ -952,7 +952,7 @@ pub struct Atlas {
     
 }
 
-fn make_image(data:Vec<u8>,width:usize,height:usize,mips:u32,sampler:ImageSampler)->Image{
+pub(crate) fn make_image(data:Vec<u8>,width:usize,height:usize,mips:u32,sampler:ImageSampler)->Image{
     let mut image=Image::default();image.data=data;
     image.texture_descriptor.size=Extent3d{width:width as u32,height:height as u32,depth_or_array_layers:1};
     image.texture_descriptor.format=TextureFormat::Rgba8UnormSrgb;
@@ -1075,7 +1075,7 @@ pub fn setup_atlas(
         })));
     let water = materials.add(StandardMaterial {
         base_color_texture:Some(water_texture),
-        base_color:Color::srgba(0.88,0.97,1.0,0.70),
+        base_color:Color::srgba(0.94,1.0,1.0,0.80),
         alpha_mode: AlphaMode::Blend,
         unlit: true,
         ..default()

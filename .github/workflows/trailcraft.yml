@@ -1,4 +1,4 @@
-name: Trailcraft 0.19 - visual regression and release
+name: Coast 0.20 - visual regression and release
 
 on:
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.trailcraft019
+      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.coast020
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -98,11 +98,11 @@ jobs:
       - name: Build same-certificate upgrade pair
         working-directory: android
         run: |
-          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.trailcraft019 -PvoxelwildVersionCode=30 -PvoxelwildVersionName=0.19.0-base
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.coast020 -PvoxelwildVersionCode=32 -PvoxelwildVersionName=0.20.0-base
           mkdir -p ../apk
           cp app/build/outputs/apk/debug/app-debug.apk ../apk/qa-baseline.apk
-          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.trailcraft019 -PvoxelwildVersionCode=31 -PvoxelwildVersionName=0.19.0
-          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-trailcraft-0.19.0.apk
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.coast020 -PvoxelwildVersionCode=33 -PvoxelwildVersionName=0.20.0
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-coast-0.20.0.apk
 
       - name: Verify signatures, package, increasing code and size
         run: |
@@ -114,11 +114,11 @@ jobs:
           done
           cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
           [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]
-          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-trailcraft-0.19.0.apk)"
-          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.trailcraft019' versionCode='30'"
-          "$AAPT" dump badging apk/voxelwild-trailcraft-0.19.0.apk | grep "^package: name='com.voxelwild.trailcraft019' versionCode='31'"
-          test "$(stat -c%s apk/voxelwild-trailcraft-0.19.0.apk)" -lt 2000000000
-          cd apk; sha256sum voxelwild-trailcraft-0.19.0.apk > SHA256SUMS.txt
+          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-coast-0.20.0.apk)"
+          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.coast020' versionCode='32'"
+          "$AAPT" dump badging apk/voxelwild-coast-0.20.0.apk | grep "^package: name='com.voxelwild.coast020' versionCode='33'"
+          test "$(stat -c%s apk/voxelwild-coast-0.20.0.apk)" -lt 2000000000
+          cd apk; sha256sum voxelwild-coast-0.20.0.apk > SHA256SUMS.txt
 
       - name: Upload test pair
         uses: actions/upload-artifact@v4
@@ -233,7 +233,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash scripts/verify-trailcraft.sh apk/qa-baseline.apk apk/voxelwild-trailcraft-0.19.0.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk legacy/clearwater.apk legacy/horizon.apk legacy/meadow.apk legacy/archipelago.apk legacy/homestead.apk legacy/expanse.apk legacy/estuary.apk legacy/atelier.apk legacy/harbor.apk legacy/deepwater.apk
+          script: bash scripts/verify-trailcraft.sh apk/qa-baseline.apk apk/voxelwild-coast-0.20.0.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk legacy/clearwater.apk legacy/horizon.apk legacy/meadow.apk legacy/archipelago.apk legacy/homestead.apk legacy/expanse.apk legacy/estuary.apk legacy/atelier.apk legacy/harbor.apk legacy/deepwater.apk
 
       - name: Upload smoke test output
         if: always()
@@ -285,15 +285,15 @@ jobs:
           path: apk
       - uses: softprops/action-gh-release@v2
         with:
-          name: Voxelwild 0.19.0 — Trailcraft
-          tag_name: voxelwild-trailcraft-0.19.0-${{ github.run_number }}
+          name: Voxelwild 0.20.0 — Coast
+          tag_name: voxelwild-coast-0.20.0-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           make_latest: false
           body: |
-            Trailcraft introduces real partial-block architecture: half-slabs, posts, columns and screens, with matched physics and raycast selection. Nine new craftable blocks; tool wear, illustrated recipes, recipe filtering and inventory categories.
-            Deepwater oceans and all earlier terrain editions remain available. This preview installs alongside Deepwater. Import existing world backups; new block IDs are not compatible with older binaries.
-            Core tests and both API 33/35 emulator regression suites are required for publication. No physical-device flicker or performance certification.
+            Coast introduces original terrain textures, depth-dependent coastal water, a compact icon HUD and an oxygen gauge that appears when needed. Open the bag to see coordinates and frame rate.
+            Installs alongside Trailcraft. Export a world backup in the previous app before importing into Coast.
+            Both emulator suites use a same-run test signing key. Physical device performance remains unverified.
           files: |
-            apk/voxelwild-trailcraft-0.19.0.apk
+            apk/voxelwild-coast-0.20.0.apk
             apk/SHA256SUMS.txt

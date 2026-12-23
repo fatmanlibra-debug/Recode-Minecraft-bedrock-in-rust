@@ -44,7 +44,7 @@ pub struct Layout {
 impl Layout {
     pub fn new(w: f32, h: f32) -> Self {
         let slot = (h * 0.105).clamp(22.0,60.0).min(((w-24.0)/9.8).max(12.0));
-        let gap = slot * 0.10;
+        let gap = slot * 0.055;
         let total = 9.0 * slot + 8.0 * gap;
         let left = (w - total) / 2.0;
         let top = h - slot - 9.0;
@@ -148,28 +148,43 @@ pub enum HudPart {
 }
 
 
-fn button(commands: &mut Commands, part: HudPart, label: &str) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.10,0.15,0.20,0.94)),
-            BorderColor(Color::srgb(0.36,0.47,0.56)),
-            BorderRadius::all(Val::Px(5.0)),
-            GlobalZIndex(15),
-            part,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Text::new(label),
-                TextFont { font_size: 11.0, ..default() },
-                TextColor(Color::WHITE),
-            ));
+// Nine-bit rows, with a one-pixel shadow for readability in snow and surf.
+fn glyph(label:&str)->[u16;9]{
+    match label{
+        "BAG"=>[56,68,254,130,186,130,254,130,254],
+        "MAKE"=>[120,252,126,24,48,96,192,384,256],
+        "CRAFTS"=>[0,238,273,341,273,341,273,238,16],
+        "EAT"=>[8,16,238,511,510,252,254,124,40],
+        "USE"=>[32,80,80,92,95,337,257,130,124],
+        "JUMP"=>[16,56,124,254,56,56,56,0,254],
+        "FLY"=>[0,257,387,455,495,254,108,40,0],
+        "DOWN"=>[254,0,56,56,56,254,124,56,16],
+        "SPRINT"=>[0,204,102,51,25,51,102,204,0],
+        "MINE"=>[120,60,22,35,65,128,256,0,0],
+        "BUILD"=>[16,108,387,325,313,273,146,84,16],
+        _=>[0;9]
+    }
+}
+fn button(commands:&mut Commands,images:&mut Assets<Image>,part:HudPart,label:&str){
+    let mut data=vec![0u8;12*12*4];
+    for (y,row) in glyph(label).into_iter().enumerate(){
+        for x in 0..9{
+            if row & (256 >> x)==0 {continue}
+            let k=((y+1)*12+x+1)*4;
+            data[k+48..k+52].copy_from_slice(&[12,28,33,218]);
+            data[k..k+4].copy_from_slice(&[245,248,228,255]);
+        }
+    }
+    let icon=images.add(crate::blocks::make_image(data,12,12,1,bevy::image::ImageSampler::nearest()));
+    commands.spawn((Node{position_type:PositionType::Absolute,align_items:AlignItems::Center,
+        justify_content:JustifyContent::Center,..default()},GlobalZIndex(15),part))
+        .with_children(|p|{
+            let side=if matches!(label,"SPRINT"|"DOWN"|"JUMP"|"FLY"){40.}else{28.};
+            p.spawn((Node{width:Val::Px(side),height:Val::Px(side),align_items:AlignItems::Center,
+                justify_content:JustifyContent::Center,border:UiRect::all(Val::Px(1.)),..default()},
+                BackgroundColor(Color::srgba(0.04,0.11,0.13,0.70)),
+                BorderColor(Color::srgba(0.88,0.97,0.92,0.52)),BorderRadius::all(Val::Px(7.))))
+                .with_children(|p|{p.spawn((Node{width:Val::Px(24.),height:Val::Px(24.),..default()},ImageNode::new(icon)));});
         });
 }
 
@@ -188,7 +203,7 @@ fn text_node(commands: &mut Commands, part: HudPart, size: f32, text: &str) {
     ));
 }
 
-pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
+pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>, mut images:ResMut<Assets<Image>>) {
     // A dedicated overlay view loads the already rendered scene, rather than sharing
     // the 3D camera's render graph and depth/mesh processing.
     info!("CLEARWATER_HUD immutable slots={} overlay camera=2d; MEADOW_HUD isometric cubes, viewmodel and night shade",PAGE_COUNT);
@@ -213,7 +228,7 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     }
     commands.spawn((
         Node {position_type:PositionType::Absolute,border:UiRect::all(Val::Px(2.0)),..default()},
-        BorderColor(Color::srgb(0.94,0.73,0.39)),
+        BorderColor(Color::srgb(0.65,1.0,0.84)),
         BackgroundColor(Color::NONE),
         GlobalZIndex(21),
         HudPart::HotbarSelection,
@@ -257,11 +272,11 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
     for i in 0..6{for j in 0..3{
         commands.spawn((Node{position_type:PositionType::Absolute,..default()},ImageNode::new(atlas.icons[0].clone()),GlobalZIndex(63),Visibility::Hidden,HudPart::BookIcon(i,j)));
     }}
-    button(&mut commands,HudPart::Page,"BAG");
-    button(&mut commands,HudPart::Craft,"MAKE");
-    button(&mut commands,HudPart::Recipe,"CRAFTS");
-    button(&mut commands,HudPart::Eat,"EAT");
-    button(&mut commands,HudPart::Action,"USE");
+    button(&mut commands,&mut images,HudPart::Page,"BAG");
+    button(&mut commands,&mut images,HudPart::Craft,"MAKE");
+    button(&mut commands,&mut images,HudPart::Recipe,"CRAFTS");
+    button(&mut commands,&mut images,HudPart::Eat,"EAT");
+    button(&mut commands,&mut images,HudPart::Action,"USE");
     text_node(&mut commands,HudPart::RecipeInfo,11.0,"");
     text_node(&mut commands,HudPart::Health,12.0,"");
     // Three small, labeled vital meters. Their backgrounds stay persistent; only
@@ -273,12 +288,12 @@ pub fn spawn_hud(mut commands: Commands, atlas: Res<Atlas>) {
         }
         text_node(&mut commands,HudPart::VitalText(i),11.0,"");
     }
-    button(&mut commands, HudPart::Jump, "JUMP");
-    button(&mut commands, HudPart::Fly, "FLY");
-    button(&mut commands, HudPart::Down, "DOWN");
-    button(&mut commands, HudPart::Sprint, "SPRINT");
-    button(&mut commands, HudPart::Mine, "MINE");
-    button(&mut commands, HudPart::Build, "BUILD");
+    button(&mut commands,&mut images, HudPart::Jump, "JUMP");
+    button(&mut commands,&mut images, HudPart::Fly, "FLY");
+    button(&mut commands,&mut images, HudPart::Down, "DOWN");
+    button(&mut commands,&mut images, HudPart::Sprint, "SPRINT");
+    button(&mut commands,&mut images, HudPart::Mine, "MINE");
+    button(&mut commands,&mut images, HudPart::Build, "BUILD");
     for part in [HudPart::CrossShadowH,HudPart::CrossShadowV,HudPart::CrossH, HudPart::CrossV] {
         commands.spawn((
             Node {
@@ -392,7 +407,8 @@ pub fn update_hud(
     let idle_stick = Vec2::new(w * 0.13, h * 0.73);
     let values=[vitals.health,vitals.hunger,vitals.oxygen];
     let meter_width=(layout.slot*2.30).min(125.0);
-    let meter_left=(w-3.0*meter_width-8.0)/2.0;
+    let show_air=swimming || vitals.oxygen<19.99;
+    let meter_left=(w-if show_air{3.0*meter_width+8.0}else{2.0*meter_width+4.0})/2.0;
     let meter_top=layout.slots[0].min.y-18.0;
     for (part, mut node, bg, vis) in &mut nodes {
         match *part {
@@ -449,7 +465,7 @@ pub fn update_hud(
                 let x=meter_left+(meter_width+4.0)*i as f32;
                 let width=if matches!(*part,HudPart::VitalFill(_)){meter_width*(values[i]/20.0).clamp(0.0,1.0)}else{meter_width};
                 place(&mut node,Rect::new(x,meter_top,x+width,meter_top+15.0));
-                if let Some(mut v)=vis {let want=if hotbar.survival{Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
+                if let Some(mut v)=vis {let want=if hotbar.survival && (i!=2 || show_air){Visibility::Inherited}else{Visibility::Hidden};if *v!=want{*v=want;}}
             }
             HudPart::Jump => place(&mut node, layout.jump),
             HudPart::Mine|HudPart::Build=>{
@@ -477,7 +493,7 @@ pub fn update_hud(
             }
             HudPart::Sprint => {
                 place(&mut node, layout.sprint);
-                set_bg(bg, Color::srgb(0.10,0.14,0.15));
+                set_bg(bg, Color::NONE);
                 if let Some(mut v) = vis {
                     let want = if flying { Visibility::Hidden } else { Visibility::Inherited };
                     if *v != want { *v = want; }
@@ -566,7 +582,7 @@ pub fn update_hud(
                 let t = tod.0;
                 let clock = ((t * 24.0 + 6.0) % 24.0) as i32;
                 let min = (((t * 24.0 + 6.0) % 1.0) * 60.0) as i32;
-                let line = format!(
+                let line = if hotbar.catalog_open {format!(
                     "{}  |  {:.0}, {:.0}, {:.0}  |  {:.0} fps  |  {:02}:{:02}{}",
                     world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),
                     pos.x,
@@ -576,7 +592,7 @@ pub fn update_hud(
                     clock,
                     min,
                     if rafting {" RAFT"} else if flying { " FLYING" } else if swimming {" DIVING"} else { "" }
-                );
+                )}else{format!("{}   {:02}:{:02}",world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),clock,min)};
                 if text.0 != line {
                     text.0 = line;
                 }
@@ -672,4 +688,16 @@ pub fn book_click(layout:&Layout,p:Vec2,hotbar:&mut Hotbar){
     else if layout.book_nav[1].contains(p){hotbar.recipe_filter=!hotbar.recipe_filter;hotbar.recipe_page=0;}
     else if layout.book_nav[2].contains(p)||!layout.book.contains(p){hotbar.recipe_book=false;}
     else if layout.book_nav[3].contains(p){hotbar.recipe_page=(hotbar.recipe_page+1).min(pages-1);}
+}
+
+#[cfg(test)]
+#[test]
+fn field_actions_have_unique_legible_symbols(){
+    let mut seen=std::collections::HashSet::new();
+    for action in ["BAG","MAKE","CRAFTS","EAT","USE","MINE","BUILD","JUMP","SPRINT","FLY","DOWN"]{
+        let rows=glyph(action);
+        assert!(rows.iter().all(|&r|r<512));
+        assert!(rows.iter().map(|r|r.count_ones()).sum::<u32>()>=12);
+        assert!(seen.insert(rows));
+    }
 }

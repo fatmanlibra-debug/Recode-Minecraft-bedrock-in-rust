@@ -179,6 +179,50 @@ fn dune(x:i32,y:i32)->[u8;4]{
     tint([215,194,153],(f*6.0) as i32+grain)
 }
 pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
+    // Broad material shapes stay readable through mip levels. The periodic
+    // patterns below are sampled once when creating the atlas and hand icons.
+    let (u,v)=(x.rem_euclid(16),y.rem_euclid(16));
+    let grain=|seed|((h(u,v,seed)-0.5)*9.0) as i32;
+    match tile {
+        T_WATER=>return water_pixel(u,v),
+        T_GRASS_TOP|T_GRASS_SIDE|T_DIRT=>{
+            let edge=[4,4,5,7,5,4,3,3,5,6,6,4,4,5,3,4][u as usize];
+            if tile==T_GRASS_TOP || (tile==T_GRASS_SIDE && v<edge){
+                let (_,a)=patch(u,v,332);
+                let sprig=(u+2*v)%8;
+                let p=if sprig<2 && h(u/4,v/2,113)>0.58{[164,193,80]}
+                    else if a<0.24{[76,133,60]}else if a>0.7{[132,176,66]}else{[106,157,60]};
+                return tint(p,grain(17)+if tile==T_GRASS_SIDE{-5*v}else{0})
+            }
+            let (d,a)=patch(u,v,51);
+            let p=if d<1.4 && a>0.68{[171,137,98]}else if a<0.32{[111,73,54]}else{[140,96,65]};
+            return tint(p,grain(44)+if tile==T_GRASS_SIDE && v==edge{-28}else{0})
+        }
+        T_STONE=>{
+            let k=(v+[0,0,1,1,1,1,0,0,0,0,0,1,2,2,1,0][u as usize])%16;
+            let a=h((u+k/4*3)%16/4,k/2,41);
+            let p=if a<0.22{[102,108,119]}else if a>0.76{[147,151,151]}else{[125,130,137]};
+            return tint(p,grain(18)+if (k==4 && u<7)||(k==11 && u>=9){-17}else{0})
+        }
+        T_SAND=>{
+            let (_,a)=patch(u,v,623);
+            let ripple=(v+[0,0,1,1,1,1,2,2,2,1,1,1,0,0,0,0][u as usize])%8;
+            return tint([229,202,152],grain(51)+if ripple==0 && a>0.35{14}else if ripple==1{-9}else{0})
+        }
+        T_LEAVES=>{
+            let (d,a)=patch(u,v,121);
+            let p=if d>5.0{[28,72,53]}else if a<0.28{[44,97,54]}else if d<1.6{[113,163,70]}else{[66,130,60]};
+            return tint(p,grain(222))
+        }
+        T_LOG_TOP=>return rings(u,v,[185,132,78],[80,48,34],[213,166,99]),
+        T_LOG_SIDE=>{
+            let band=(u+if (6..=10).contains(&v)&&u<8{1}else{0})%8;
+            return tint([122,80,45],grain(88)+[-33,-12,16,8,-8,-26,9,1][band as usize])
+        }
+        T_PLANKS=>return slats(u,v,[193,138,80],37),
+        T_STONE_BRICKS=>return masonry(u,v,[134,139,148],[67,74,86],8,4,721),
+        _=>{}
+    }
     if let Some(p)=deepwater_tiles::pixel(tile,x,y){return p;}
     if let Some(p)=atelier_tiles::pixel(tile,x,y){return p;}
     let s=tile as u32*37+17;
@@ -278,5 +322,8 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
 }
 /// Original stationary, seamless rippled water texture. Low contrast and no temporal phase.
 pub fn water_pixel(x:i32,y:i32)->[u8;4]{
-    deepwater_tiles::pixel(T_WATER,x,y).expect("Deepwater water tile")
+    let (u,v)=(x.rem_euclid(16),y.rem_euclid(16));
+    let wave=(v+[0,0,0,1,1,1,2,2,2,2,1,1,1,0,0,0][u as usize])%16;
+    let light=match wave {2 if u<6=>17,3 if u<7=>6,9 if u>8=>13,10 if u>7=>5,5|13=>-5,_=>0};
+    tint([65,174,196],light)
 }
