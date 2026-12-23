@@ -315,7 +315,7 @@ public final class LauncherActivity extends Activity {
         });
         button(playPage,"Browse all packs",v->showTab(2));
         button(playPage,"Controls & field guide",v->new AlertDialog.Builder(this).setTitle("Field guide")
-            .setMessage("BAG opens the item grid with All, Building, Ocean and Gear filters. Select a toolbar slot, then tap an item to assign it. Survival shows supplies you own. CRAFTS shows illustrated recipes with an Owned only filter; MAKE crafts the chosen recipe near the required station. Tools show remaining durability. Place a matching half-slab on its upper face to combine it into a full block. In Creative, select Water source from the last inventory page, tap to place and hold to remove. MINE and BUILD targets the crosshair; drag to look, or tap and hold the world as before. Flow and gravity are active in Expanse, Harbor and Deepwater terrain. Deep Dive begins 32 blocks below the surface with diving supplies. Export worlds before switching editions.")
+            .setMessage("Top row from left to right\nBackpack · Inventory and coordinates\nHammer · Make the selected recipe\nBook · Recipes and ingredient counts\nFruit · Eat\nHand · Use\nPick · Mine at the crosshair\nCube · Build at the crosshair\n\nCreative hides the hammer, book and fruit. Drag to look. Tap a hotbar slot before assigning an item from your bag. In survival, craft near the required station. Two matching slabs stack into one block.\n\nOn the right, double arrows sprint, wings toggle creative flight, and up and down control jumping, swimming and flight. The air gauge appears in water and stays until your breath recovers.\n\nExport worlds before switching editions.")
             .setPositiveButton("Close",null).show());
 
         heading(worldsPage,"Your instances",19);
@@ -355,9 +355,10 @@ public final class LauncherActivity extends Activity {
         heading(versionsPage,"Version archive",19);
         downloadsList=vertical();versionsPage.addView(downloadsList);
         primary(button(versionsPage,"Check for releases",v->versionManager()));
-        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Trailcraft "+installedVersion(),19);
-        muted(currentCard,"Current edition • Architecture, tool wear and eight terrain editions. Your older APKs can remain alongside this one.",14);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Coast "+installedVersion(),19);
+        muted(currentCard,"Current edition • New terrain art, depth shading and compact touch controls. Your older APKs can remain alongside this one.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Trailcraft 0.19.0","com.voxelwild.trailcraft019",RELEASES+"/tag/voxelwild-trailcraft-0.19.0-1","Architecture, tool wear and illustrated recipes.");
         editionCard(versionsPage,"Deepwater 0.18.0","com.voxelwild.deepwater018",RELEASES+"/tag/voxelwild-deepwater-0.18.0-1","Deep ocean generation and previous gameplay edition.");
         editionCard(versionsPage,"Harbor 0.17.0","com.voxelwild.harbor017",RELEASES+"/tag/voxelwild-harbor-0.17.0-1","Original frontier lodges and launcher edition.");
         editionCard(versionsPage,"Atelier 0.16.0","com.voxelwild.atelier016",RELEASES+"/tag/voxelwild-atelier-0.16.0-2","Previous material and launcher edition.");
@@ -385,7 +386,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout data=card(settingsPage);heading(data,"Storage & backups",18);
         button(data,"Export selected world",v->exportWorld());button(data,"Restore world backup",v->restoreWorld());
         LinearLayout about=card(settingsPage);heading(about,"About Voxelwild",18);
-        muted(about,"Trailcraft "+installedVersion()+" · Independent Rust voxel sandbox.",14);
+        muted(about,"Coast "+installedVersion()+" · Independent Rust voxel sandbox.",14);
         button(about,"Project website",v->browse("https://voxelwild.evenhoneydew4.chatgpt.site"));
         button(about,"Release notes",v->browse(RELEASES));
         status=label("",12);status.setTextColor(ACCENT);status.setMaxLines(3);status.setPadding(dp(16),dp(3),dp(16),dp(3));main.addView(status);

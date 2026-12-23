@@ -7,9 +7,9 @@ def appId = providers.gradleProperty('voxelwildApplicationId').getOrElse('com.vo
 def allowedIds = ['com.voxelwild.coast020','com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.estuary015','com.voxelwild.expanse014','com.voxelwild.homestead013','com.voxelwild.archipelago012','com.voxelwild.meadow011','com.voxelwild.horizon010','com.voxelwild.clearwater09','com.voxelwild.mobile.qa','com.voxelwild.mobile','com.voxelwild.game','com.voxelwild.tides08','com.voxelwild.depthspreview']
 if (!allowedIds.contains(appId)) throw new GradleException("Unrecognized Voxelwild package ID")
 def stable = !['com.voxelwild.coast020','com.voxelwild.deepwater018','com.voxelwild.harbor017','com.voxelwild.atelier016','com.voxelwild.mobile.qa','com.voxelwild.clearwater09','com.voxelwild.horizon010','com.voxelwild.meadow011','com.voxelwild.archipelago012','com.voxelwild.homestead013','com.voxelwild.expanse014','com.voxelwild.estuary015'].contains(appId)
-def code = providers.gradleProperty('voxelwildVersionCode').getOrElse('33').toInteger()
+def code = providers.gradleProperty('voxelwildVersionCode').getOrElse('34').toInteger()
 if (code < 8 || code > 2100000000) throw new GradleException("Invalid version code")
-def name = providers.gradleProperty('voxelwildVersionName').getOrElse('0.20.0')
+def name = providers.gradleProperty('voxelwildVersionName').getOrElse('0.20.1')
 def keyPath = System.getenv('VOXELWILD_KEYSTORE_PATH')
 def storePass = System.getenv('VOXELWILD_KEYSTORE_PASSWORD')
 def releaseAlias = System.getenv('VOXELWILD_KEY_ALIAS') ?: 'voxelwild'

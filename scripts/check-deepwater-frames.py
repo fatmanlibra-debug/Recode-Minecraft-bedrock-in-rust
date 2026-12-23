@@ -19,11 +19,11 @@ assert matches, 'HUD rectangle telemetry missing for actual screen size'
 _,_,x0,y0,x1,y1 = matches[-1]
 x0,y0,x1,y1 = map(float,(x0,y0,x1,y1))
 assert 0<=x0<x1<=w+1 and 0<=y0<y1<=h+1, 'hotbar bounds invalid'
-slot = (x1-x0)/9.8
+slot = (x1-x0)/9.44
 # Sample the interior of all nine icons separately, excluding borders, gaps and count text.
 regions = []
 for i in range(9):
-    left = x0 + i*slot*1.1
+    left = x0 + i*slot*1.055
     regions.append(tuple(map(round,(left+slot*.18,y0+slot*.18,left+slot*.82,y0+slot*.60))))
 assert all(a<c and b<d for a,b,c,d in regions)
 colors=[tuple(int(v)//24 for v in ImageStat.Stat(frames[0].crop(r)).mean) for r in regions]
@@ -31,7 +31,7 @@ colors=[tuple(int(v)//24 for v in ImageStat.Stat(frames[0].crop(r)).mean) for r 
 # expected content for each fixture instead of weakening the stability gate.
 def occupied(image,region):
     crop=image.crop(region)
-    bg=(41,53,65)
+    bg=(42,60,65)
     ratio=sum(max(abs(a-b) for a,b in zip(pixel,bg))>24 for pixel in crop.getdata())/(crop.width*crop.height)
     return ratio>0.04
 occupied_slots=[occupied(frames[0],r) for r in regions]

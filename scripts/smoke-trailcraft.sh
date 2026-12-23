@@ -366,8 +366,8 @@ w,h=Image.open('surface-12.png').size
 rows=re.findall(r'CLEARWATER_HUD_RECT (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)',open('surface-logcat.txt').read())
 _,_,x0,y0,x1,y1=[r for r in rows if (int(r[0]),int(r[1]))==(w,h)][-1]
 x0,y0,x1,y1=map(float,(x0,y0,x1,y1))
-slot=(x1-x0)/9.8
-print(round(x0+2.7*slot),round((y0+y1)/2))
+slot=(x1-x0)/9.44
+print(round(x0+2.61*slot),round((y0+y1)/2))
 PY_TAP
 )
 # A zero-duration adb tap can start and finish between slow emulator frames.
