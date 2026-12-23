@@ -184,15 +184,48 @@ pub fn pixel(tile:usize,x:i32,y:i32)->[u8;4]{
     let (u,v)=(x.rem_euclid(16),y.rem_euclid(16));
     let grain=|seed|((h(u,v,seed)-0.5)*9.0) as i32;
     match tile {
+        T_KELP|T_SEAGRASS=>{
+            let blade=(u+[0,0,1,1,2,2,2,1,1,0,0,0,-1,-1,-1,0][v as usize]).rem_euclid(8);
+            let green=if tile==T_KELP{[37,116,91]}else{[94,160,85]};
+            let vein=(v+blade*2)%6;
+            return tint(green,grain(44)+match blade{0=>-35,1=>-19,4=>34,5=>16,_ if vein<=1=>10,_=>-3});
+        }
+        T_AMBER_CORAL|T_ROSE_CORAL|T_INDIGO_CORAL=>{
+            let base=match tile{T_AMBER_CORAL=>[229,133,49],T_ROSE_CORAL=>[212,75,106],_=>[122,92,201]};
+            let (d,a)=patch(u,v,tile as u32+97);
+            let light=if d<0.9{-53}else if d<2.7{38}else if d<4.5{10}else{-18};
+            return tint(base,light+(a*20.) as i32-10);
+        }
+        T_REEF_BRICK=>return masonry(u,v,[51,143,134],[24,79,85],8,8,257),
+        T_BRICKS=>return masonry(u,v,[176,83,58],[216,166,123],8,4,455),
+        T_COBBLE|T_REEF_STONE|T_GRAVEL=>{
+            let (d,a)=patch(u,v,62+tile as u32);
+            let base=match tile{T_COBBLE=>[120,126,133],T_REEF_STONE=>[57,127,126],_=>[143,132,125]};
+            let edge=if d>7.{-34}else if d<1.6{14}else{0};
+            return tint(base,edge+grain(88)+(a*38.) as i32-19);
+        }
+        T_SLATE|T_SANDSTONE=>{
+            let layer=(v+if (3..9).contains(&u){1}else{0})%8;
+            return tint(if tile==T_SLATE{[68,80,101]}else{[211,173,116]},grain(37)+[-22,12,6,1,-4,-9,8,5][layer as usize]);
+        }
+        T_BIRCH_LEAVES|T_MOSS=>{
+            let (d,a)=patch(u,v,312);
+            return tint(if tile==T_MOSS{[77,125,68]}else{[135,168,64]},grain(12)+(a*48.) as i32-24+if d>6.{-30}else{0});
+        }
+        T_BIRCH_LOG=>{
+            let grain_line=if (u+v*3)%8<3 && v%4==1{-94}else{0};
+            return tint([217,204,172],grain_line+grain(12)-(u%4)*5);
+        }
+        T_BIRCH_PLANKS=>return slats(u,v,[215,186,131],213),
         T_WATER=>return water_pixel(u,v),
         T_GRASS_TOP|T_GRASS_SIDE|T_DIRT=>{
             let edge=[4,4,5,7,5,4,3,3,5,6,6,4,4,5,3,4][u as usize];
             if tile==T_GRASS_TOP || (tile==T_GRASS_SIDE && v<edge){
-                let (_,a)=patch(u,v,332);
+                let (d,a)=patch(u,v,332);
                 let sprig=(u+2*v)%8;
                 let p=if sprig<2 && h(u/4,v/2,113)>0.58{[164,193,80]}
                     else if a<0.24{[76,133,60]}else if a>0.7{[132,176,66]}else{[106,157,60]};
-                return tint(p,grain(17)+if tile==T_GRASS_SIDE{-5*v}else{0})
+                return tint(p,grain(17)+if d>6.{-16}else if d<1.2{10}else{0}+if tile==T_GRASS_SIDE{-5*v}else{0})
             }
             let (d,a)=patch(u,v,51);
             let p=if d<1.4 && a>0.68{[171,137,98]}else if a<0.32{[111,73,54]}else{[140,96,65]};

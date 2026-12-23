@@ -7,9 +7,9 @@ pub struct Vitals { pub health: f32, pub hunger:f32, pub oxygen:f32, spawn_timer
 impl Default for Vitals { fn default() -> Self { Self { health:20.0,hunger:20.0,oxygen:20.0,spawn_timer:0.0,serial:0 } } }
 
 #[derive(Component)]
-pub struct NightCrawler { health: f32, cooldown:f32 }
+pub struct NightCrawler { health: f32, cooldown:f32, route_timer:f32, waypoint:Vec3 }
 #[derive(Resource)]
-pub struct CrawlerArt { mesh: Handle<Mesh>, mat: Handle<StandardMaterial> }
+pub struct CrawlerArt { eyes:Handle<StandardMaterial>,mesh: Handle<Mesh>, mat: Handle<StandardMaterial> }
 
 pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
     let mut list=config.recipes.clone();
@@ -77,11 +77,11 @@ pub fn recipes(config: &LaunchConfig) -> Vec<Recipe> {
 }
 
 pub fn setup(mut commands: Commands, init: Res<InitialState>, mut vitals: ResMut<Vitals>,
-    mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,mut images:ResMut<Assets<Image>>) {
     vitals.health=init.health;vitals.hunger=init.hunger;
     commands.insert_resource(CrawlerArt {
-        mesh:meshes.add(Cuboid::new(1.0,1.0,1.0)),
-        mat:materials.add(StandardMaterial{base_color:Color::srgb(0.30,0.21,0.37),unlit:true,..default()})
+        eyes:materials.add(StandardMaterial{base_color:Color::srgb(1.,0.56,0.12),unlit:true,..default()}),mesh:meshes.add(Cuboid::new(1.0,1.0,1.0)),
+        mat:materials.add(StandardMaterial{base_color_texture:Some(crate::pelt::coat(&mut images,3)),base_color:Color::srgb(0.52,0.34,0.64),unlit:true,..default()})
     });
 }
 fn clear_path(world:&VoxelWorld,a:Vec3,b:Vec3)->bool{
@@ -98,6 +98,37 @@ fn ground(world:&VoxelWorld,x:i32,z:i32)->Option<f32> {
         }
     }
     None
+}
+// Bounded breadth-first search. Carry only the first step of each route.
+fn waypoint(world:&VoxelWorld,from:Vec3,to:Vec3)->Vec3{
+    let start=(from-Vec3::Y*0.55).floor().as_ivec3();
+    let goal=to.floor().as_ivec3();
+    let score=|p:IVec3|(p.x-goal.x).abs()+(p.z-goal.z).abs();
+    let mut seen=std::collections::HashSet::from([start]);
+    let mut queue=std::collections::VecDeque::from([(start,start)]);
+    let mut best=(score(start),start);
+    while let Some((cell,first))=queue.pop_front(){
+        if score(cell)<best.0{best=(score(cell),first);}
+        if best.0==0||seen.len()>=128{break;}
+        for dir in [IVec3::X,-IVec3::X,IVec3::Z,-IVec3::Z]{
+            let mut q=cell+dir;
+            let Some(y)=crate::wildlife::walk_floor(world,q.x,q.z,cell.y)else{continue;};
+            q.y=y as i32;
+            if (q.y-cell.y).abs()>1||!seen.insert(q){continue;}
+            queue.push_back((q,if cell==start{q}else{first}));
+        }
+    }
+    best.1.as_vec3()+Vec3::new(0.5,0.675,0.5)
+}
+#[cfg(test)]
+#[test]
+fn crawler_routes_around_two_high_wall(){
+    let mut w=VoxelWorld::new(9,8);
+    w.chunks.insert(IVec2::ZERO,vec![Block::Air;256*w.height_limit() as usize]);
+    for x in 1..10{for z in 1..10{w.set_block(IVec3::new(x,80,z),Block::Stone);}}
+    for z in 4..=6{for y in 81..=82{w.set_block(IVec3::new(5,y,z),Block::Stone);}}
+    let next=waypoint(&w,Vec3::new(4.5,81.675,5.5),Vec3::new(7.5,82.62,5.5));
+    assert_eq!(next.x,4.5);assert_eq!((next.z-5.5).abs(),1.);
 }
 pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
     world:Res<VoxelWorld>,art:Res<CrawlerArt>,spawn:Res<SpawnPoint>,
@@ -155,11 +186,19 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
         mob.cooldown=(mob.cooldown-dt).max(0.0);
         let horizontal=Vec3::new(offset.x,0.0,offset.z);
         if horizontal.length()>1.15 {
-            let next=tf.translation+horizontal.normalize_or_zero()*dt*2.0;
-            if let Some(y)=ground(&world,next.x.floor() as i32,next.z.floor() as i32) {
-                let center=y+0.675;
-                if (center-tf.translation.y).abs()<=1.05 {tf.translation=Vec3::new(next.x,center,next.z);}
+            mob.route_timer-=dt;
+            if mob.route_timer<=0.{
+                mob.waypoint=waypoint(&world,tf.translation,camera.translation);
+                mob.route_timer=0.38;
             }
+            let delta=(mob.waypoint-tf.translation)*Vec3::new(1.,0.,1.);
+            let step=delta.clamp_length_max(dt*2.);
+            let next=tf.translation+step;
+            let near=(tf.translation.y-0.675).round() as i32;
+            if let Some(y)=crate::wildlife::walk_floor(&world,next.x.floor() as i32,next.z.floor() as i32,near){
+                if (y-near as f32).abs()<=1.05{tf.translation=Vec3::new(next.x,y+0.675,next.z);}
+            }
+            if step.length_squared()>0.00001{tf.rotation=tf.rotation.slerp(Quat::from_rotation_y((-step.x).atan2(-step.z)),dt*10.);}
         }
         if distance<1.65 && mob.cooldown<=0.0 && clear_path(&world,tf.translation,camera.translation) {vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.cooldown=1.2;}
     }
@@ -183,7 +222,10 @@ pub fn tick(mut commands:Commands,time:Res<Time>,tod:Res<TimeOfDay>,
             let lit=(-5i32..=5).any(|dx|(-5i32..=5).any(|dz|(-2i32..=3).any(|dy|dx*dx+dy*dy+dz*dz<=25&&world.get(cell+IVec3::new(dx,dy,dz)).is_luminous())));
             if lit{return;}
             commands.spawn((Transform::from_xyz(x as f32+0.5,y+0.675,z as f32+0.5),
-                Visibility::Inherited,NightCrawler{health:12.0,cooldown:0.0})).with_children(|parent|{
+                Visibility::Inherited,NightCrawler{health:12.0,cooldown:0.0,route_timer:0.,waypoint:Vec3::ZERO})).with_children(|parent|{
+                for sign in [-1.,1.]{
+                    parent.spawn((Mesh3d(art.mesh.clone()),MeshMaterial3d(art.eyes.clone()),Transform::from_xyz(sign*0.125,0.57,-0.267).with_scale(Vec3::new(0.12,0.052,0.035))));
+                }
                 for (at,scale) in [(Vec3::new(0.,0.05,0.),Vec3::new(0.65,0.66,0.45)),
                     (Vec3::new(0.,0.56,0.),Vec3::new(0.52,0.43,0.52)),
                     (Vec3::new(-0.41,0.04,0.05),Vec3::new(0.17,0.67,0.22)),

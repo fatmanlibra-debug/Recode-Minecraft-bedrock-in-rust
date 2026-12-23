@@ -1,4 +1,4 @@
-name: Coast 0.20 - visual regression and release
+name: Rift 0.21 - visual regression and release
 
 on:
   workflow_dispatch:
@@ -28,11 +28,11 @@ jobs:
         with:
           key: tides-core
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libudev-dev libgl1-mesa-dev
-      - run: cargo test --lib
+      - run: cargo test --lib -- --nocapture
   build:
     runs-on: ubuntu-latest
     env:
-      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.coast020
+      VOXELWILD_ANDROID_PACKAGE: com.voxelwild.rift021
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -98,11 +98,11 @@ jobs:
       - name: Build same-certificate upgrade pair
         working-directory: android
         run: |
-          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.coast020 -PvoxelwildVersionCode=32 -PvoxelwildVersionName=0.20.1-base
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.rift021 -PvoxelwildVersionCode=35 -PvoxelwildVersionName=0.21.0-base
           mkdir -p ../apk
           cp app/build/outputs/apk/debug/app-debug.apk ../apk/qa-baseline.apk
-          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.coast020 -PvoxelwildVersionCode=34 -PvoxelwildVersionName=0.20.1
-          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-coast-0.20.1.apk
+          gradle assembleDebug -PvoxelwildApplicationId=com.voxelwild.rift021 -PvoxelwildVersionCode=36 -PvoxelwildVersionName=0.21.0
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk/voxelwild-rift-0.21.0.apk
 
       - name: Verify signatures, package, increasing code and size
         run: |
@@ -114,11 +114,11 @@ jobs:
           done
           cert() { "$TOOL" verify --print-certs "$1" | awk -F': ' '/(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest/{print tolower($NF)}' | sort -u; }
           [[ "$(cert apk/qa-baseline.apk)" =~ ^[0-9a-f]{64}$ ]]
-          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-coast-0.20.1.apk)"
-          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.coast020' versionCode='32'"
-          "$AAPT" dump badging apk/voxelwild-coast-0.20.1.apk | grep "^package: name='com.voxelwild.coast020' versionCode='34'"
-          test "$(stat -c%s apk/voxelwild-coast-0.20.1.apk)" -lt 2000000000
-          cd apk; sha256sum voxelwild-coast-0.20.1.apk > SHA256SUMS.txt
+          test "$(cert apk/qa-baseline.apk)" = "$(cert apk/voxelwild-rift-0.21.0.apk)"
+          "$AAPT" dump badging apk/qa-baseline.apk | grep "^package: name='com.voxelwild.rift021' versionCode='35'"
+          "$AAPT" dump badging apk/voxelwild-rift-0.21.0.apk | grep "^package: name='com.voxelwild.rift021' versionCode='36'"
+          test "$(stat -c%s apk/voxelwild-rift-0.21.0.apk)" -lt 2000000000
+          cd apk; sha256sum voxelwild-rift-0.21.0.apk > SHA256SUMS.txt
 
       - name: Upload test pair
         uses: actions/upload-artifact@v4
@@ -233,7 +233,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash scripts/verify-trailcraft.sh apk/qa-baseline.apk apk/voxelwild-coast-0.20.1.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk legacy/clearwater.apk legacy/horizon.apk legacy/meadow.apk legacy/archipelago.apk legacy/homestead.apk legacy/expanse.apk legacy/estuary.apk legacy/atelier.apk legacy/harbor.apk legacy/deepwater.apk
+          script: bash scripts/verify-trailcraft.sh apk/qa-baseline.apk apk/voxelwild-rift-0.21.0.apk legacy/frontier.apk legacy/tides.apk legacy/migration.apk legacy/clearwater.apk legacy/horizon.apk legacy/meadow.apk legacy/archipelago.apk legacy/homestead.apk legacy/expanse.apk legacy/estuary.apk legacy/atelier.apk legacy/harbor.apk legacy/deepwater.apk
 
       - name: Upload smoke test output
         if: always()
@@ -272,7 +272,7 @@ jobs:
           if-no-files-found: ignore
 
   publish-trailcraft:
-    name: Publish Coast preview after visual checks
+    name: Publish Rift preview after visual checks
     needs: [build, core-tests, smoke-test]
     if: github.ref == 'refs/heads/trailcraft-v019'
     runs-on: ubuntu-latest
@@ -285,15 +285,15 @@ jobs:
           path: apk
       - uses: softprops/action-gh-release@v2
         with:
-          name: Voxelwild 0.20.1 — Coast
-          tag_name: voxelwild-coast-0.20.1-${{ github.run_number }}
+          name: Voxelwild 0.21.0 — Rift
+          tag_name: voxelwild-rift-0.21.0-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           make_latest: false
           body: |
-            Coast introduces original terrain textures, depth-dependent coastal water, a compact icon HUD and an oxygen gauge that appears when needed. Open the bag to see coordinates and frame rate.
-            Installs alongside Trailcraft. Export a world backup in the previous app before importing into Coast.
-            Both emulator suites use a same-run test signing key. Physical device performance remains unverified.
+            Select Rift on a new world for deep trenches or choose Start Deep Dive to begin 64 blocks below the surface with diving gear.
+            New species, patterned creatures, obstacle avoidance and land navigation. Existing saves retain their previous generator.
+            This Android preview installs separately from Coast. Back up your worlds before switching editions.
           files: |
-            apk/voxelwild-coast-0.20.1.apk
+            apk/voxelwild-rift-0.21.0.apk
             apk/SHA256SUMS.txt

@@ -51,7 +51,7 @@ pub struct SaveProtection(pub bool);
 
 fn parse_world(text:&str)->Result<SaveData,String>{
     let d=ron::from_str::<SaveData>(text).map_err(|e|e.to_string())?;
-    if d.generator>7 {return Err("World requires a newer terrain generator".into());}
+    if d.generator>8 {return Err("World requires a newer terrain generator".into());}
     if d.edits.iter().any(|(p,id)|*id as usize>=crate::blocks::WORLD_BLOCK_COUNT||p[1]<0||p[1]>=crate::world::height_limit(d.generator)){return Err("World contains blocks from a newer engine".into());}
     if d.hotbar_slots.is_some_and(|ids|ids.iter().any(|&id|id as usize>=BLOCK_COUNT||(116..=123).contains(&id))){return Err("Unsupported hotbar item".into());}
     let edits:std::collections::HashMap<_,_>=d.edits.iter().map(|&(pos,id)|(pos,id)).collect();
@@ -104,7 +104,7 @@ pub fn init_world(mut commands: Commands, config: Res<LaunchConfig>) {
     commands.insert_resource(SaveProtection(protected));
     let seed = save.as_ref().map(|s| s.seed).unwrap_or(config.seed);
     // Old RON saves omit generator and therefore always regenerate legacy terrain.
-    let generator=save.as_ref().map(|s|s.generator.min(7)).unwrap_or(config.generator);
+    let generator=save.as_ref().map(|s|s.generator.min(8)).unwrap_or(config.generator);
     info!("EXPANSE_WORLD generator={} height={} sea={}",generator,crate::world::height_limit(generator),crate::world::sea_level(generator));
     let mut world = VoxelWorld::new(seed,generator);
     if let Some(ref s)=save {

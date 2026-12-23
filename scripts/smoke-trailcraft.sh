@@ -2,12 +2,12 @@
 # Installs the APK, launches it, and verifies the game remains the foreground activity.
 set -euo pipefail
 APK="$1"
-PKG=com.voxelwild.coast020
+PKG=com.voxelwild.rift021
 ACTIVITY="$PKG/com.example.rustvoxelsandbox.LauncherActivity"
 diagnose_failure() {
   adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
   adb logcat -d > smoke-logcat.txt || true
-  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.coast020' smoke-logcat.txt | tail -100 || true
+  grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|com.voxelwild.rift021' smoke-logcat.txt | tail -100 || true
   adb exec-out screencap -p > smoke-screenshot.png || true
   if [ -f locker.xml ]; then cat locker.xml; fi
 }
@@ -118,7 +118,7 @@ if [ "$play_found" != 1 ]; then echo "Launcher PLAY WORLD button not found"; exi
 sleep 15
 adb shell run-as "$PKG" cat files/launch.txt > launch-profile.txt
 grep -q "^survival=1$" launch-profile.txt
-grep -q "^generator=7$" launch-profile.txt
+grep -q "^generator=8$" launch-profile.txt
 grep -q "^recipe=4,2,27,2$" launch-profile.txt
 grep -Eq '^recipe=(3,2,37,2,19,1|19,1,37,2,3,2)$' launch-profile.txt
 # Dismiss Android's first-run immersive-mode tip using its actual UI bounds when available.
@@ -225,7 +225,7 @@ fi
 echo "SMOKE TEST PASSED: foreground game activity is alive, pid=$PID"
 grep 'MEADOW_HUD isometric cubes, viewmodel and night shade' smoke-logcat.txt
 python3 scripts/check-deepwater-frames.py stationary smoke-logcat.txt
-grep -q 'EXPANSE_WORLD generator=7 height=224 sea=82' smoke-logcat.txt
+grep -q 'EXPANSE_WORLD generator=8 height=224 sea=130' smoke-logcat.txt
 # Exercise both dedicated action buttons through their real screen coordinates.
 read -r MX MY PX PY < <(python3 - <<'PY_ACTION'
 import re
@@ -271,7 +271,7 @@ launch_native
 tap_text 'START REEF EXPEDITION'
 sleep 18
 adb shell run-as "$PKG" cat files/launch.txt > reef-profile.txt
-grep -q '^generator=7$' reef-profile.txt
+grep -q '^generator=8$' reef-profile.txt
 grep -q '^expedition=1$' reef-profile.txt
 grep -q '^survival=1$' reef-profile.txt
 require_game_foreground reef-start
@@ -306,15 +306,16 @@ launch_native
 tap_text 'START DEEP DIVE'
 sleep 20
 adb shell run-as "$PKG" cat files/launch.txt > deep-profile.txt
-grep -q '^generator=7$' deep-profile.txt
+grep -q '^generator=8$' deep-profile.txt
 grep -q '^deep_dive=1$' deep-profile.txt
 grep -q '^survival=1$' deep-profile.txt
 require_game_foreground deep-start
 adb logcat -d > deep-logcat.txt
-grep -q 'DEEPWATER_EXPEDITION depth=32' deep-logcat.txt
+grep -q 'DEEPWATER_EXPEDITION depth=64' deep-logcat.txt
 grep -q 'TIDES_ENV submerged=true' deep-logcat.txt
 adb exec-out screencap -p > deep-start.png
-echo "DEEPWATER EXPEDITION PASS: actual world start 32 blocks underwater"
+dump_shot rift_dive
+echo "DEEPWATER EXPEDITION PASS: actual world start 64 blocks underwater"
 
 # Controlled surface scene: a real saved voxel world with water around a stone platform.
 # It exercises water geometry and its texture in a stationary, above-water camera.

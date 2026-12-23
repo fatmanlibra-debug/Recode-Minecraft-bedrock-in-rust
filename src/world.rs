@@ -19,7 +19,7 @@ pub const EXPANSE_SEA:i32=58;
 pub const DEEPWATER_HEIGHT:i32=224;
 pub const DEEPWATER_SEA:i32=82;
 pub const fn height_limit(generator:u8)->i32 {if generator>=7{DEEPWATER_HEIGHT}else if generator>=5{EXPANSE_HEIGHT}else{HEIGHT}}
-pub const fn sea_level(generator:u8)->i32 {if generator>=7{DEEPWATER_SEA}else if generator>=5{EXPANSE_SEA}else{SEA}}
+pub const fn sea_level(generator:u8)->i32 {if generator>=8{130}else if generator>=7{DEEPWATER_SEA}else if generator>=5{EXPANSE_SEA}else{SEA}}
 #[cfg(target_os = "android")]
 pub const MAX_RENDER_DIST: i32 = 6;
 #[cfg(not(target_os = "android"))]
@@ -165,6 +165,14 @@ fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
         let smooth=|t:f64|{let t=t.clamp(0.,1.);t*t*(3.-2.*t)};
         let weight=smooth((EXPANSE_SEA as f64-old-5.)/20.)*smooth((-c+0.12)/0.32);
         let trench=noise.get([x as f64*0.008-61.,z as f64*0.008+24.]);
+        if generator>=8 {
+            // Keep six blocks of coastal shelf. Expand the continental slope and
+            // cut channels along the low-frequency fault field farther out.
+            let shelf=smooth((EXPANSE_SEA as f64-old-6.)/19.);
+            let fault=1.-smooth(trench.abs()/0.32);
+            let drop=shelf*(54.+22.*fault)+weight*(28.+trench*12.);
+            return (old+72.-drop).round().clamp(3.,208.) as i32;
+        }
         return (old+24.-weight*(30.+trench*18.)).round().clamp(3.,(DEEPWATER_HEIGHT-16) as f64) as i32;
     }
     if generator>=5{return expanse_height(noise,x,z);}
@@ -196,12 +204,12 @@ fn world_height(noise:&OpenSimplex,x:i32,z:i32,generator:u8)->i32 {
 }
 fn world_biome(noise:&OpenSimplex,x:i32,z:i32,h:i32,generator:u8)->Biome {
     if generator>=7{
-        let depth=DEEPWATER_SEA-h;
+        let depth=sea_level(generator)-h;
         if depth>=42{
             let habitat=noise.get([x as f64*0.015-163.,z as f64*0.015+209.]);
             return if habitat>0.16{Biome::VentField}else if depth>=64{Biome::Abyss}else{Biome::TwilightShelf};
         }
-        return expanse_biome(noise,x,z,h-24);
+        return expanse_biome(noise,x,z,h-sea_level(generator)+EXPANSE_SEA);
     }
     if generator>=5{return expanse_biome(noise,x,z,h);}
     if generator>=2 && h<SEA {
@@ -288,7 +296,7 @@ pub fn generate_chunk(
                     else if generator>0 && biome==Biome::Wetlands && h>sea {Block::Moss}
                     else if sandy {
                         if generator>0 && h<sea-4 && hash2(wx,wz,921)>0.52 {Block::Gravel} else {Block::Sand}
-                    } else if h >= (if generator>=7{136}else if generator>=5{112}else{46}) {
+                    } else if h >= (if generator>=8{184}else if generator>=7{136}else if generator>=5{112}else{46}) {
                         Block::Snow
                     } else {
                         Block::Grass
@@ -816,8 +824,8 @@ impl VoxelWorld {
             for dz in (-r..=r).step_by(16){for dx in (-r..=r).step_by(16){
                 if dx.abs()!=r&&dz.abs()!=r{continue;}
                 let (x,z)=(origin.x+dx,origin.z+dz);
-                if self.column_height(x,z)<=self.sea_level()-54{
-                    return Some(Vec3::new(x as f32+0.5,self.sea_level() as f32-32.0,z as f32+0.5));
+                if self.column_height(x,z)<=self.sea_level()-if self.generator>=8{96}else{54}{
+                    return Some(Vec3::new(x as f32+0.5,self.sea_level() as f32-if self.generator>=8{64.0}else{32.0},z as f32+0.5));
                 }
             }}
         }
@@ -1061,7 +1069,7 @@ fn natural_uv(b:Block,face:Face,x:i32,z:i32,uv:(f32,f32))->(f32,f32){
 }
 /// Vertex depth tint shares the same four neighbouring columns at every chunk seam.
 fn water_vertex_tint(pad:&Padded,x:i32,y:i32,z:i32)->[f32;4]{
-    let max_depth=if pad.sea>=DEEPWATER_SEA{36}else{12};
+    let max_depth=if pad.sea==130{78}else if pad.sea>=DEEPWATER_SEA{36}else{12};
     let mut depth=0.;
     for dz in -1..=0 {for dx in -1..=0 {
         let px=(x+dx+PAD) as usize;let pz=(z+dz+PAD) as usize;
@@ -1967,6 +1975,21 @@ mod harbor_tests {
 #[cfg(test)]
 mod deepwater_tests {
     use super::*;
+    #[test]
+    fn rift_depth_and_launch(){
+        let world=VoxelWorld::new(20260,8);
+        let mut max_depth=0; let mut trenches=0;
+        for z in (-1600..=1600).step_by(32){for x in (-1600..=1600).step_by(32){
+            let depth=world.sea_level()-world.column_height(x,z);
+            max_depth=max_depth.max(depth);
+            if depth>=100{trenches+=1;}
+        }}
+        println!("RIFT survey max_depth={max_depth} over_99={trenches}/10201");
+        assert!(max_depth>=112 && trenches>10);
+        let p=world.find_deep_start().unwrap();
+        assert_eq!(p.y,66.);
+        assert!(world.column_height(p.x.floor() as i32,p.z.floor() as i32)<=34);
+    }
     #[test]
     fn deep_ocean_has_depth_and_preserves_coasts(){
         let n=OpenSimplex::new(20260);

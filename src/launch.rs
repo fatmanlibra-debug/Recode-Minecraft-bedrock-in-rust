@@ -17,13 +17,13 @@ pub struct LaunchConfig {
     pub recipes:Vec<Recipe>,pub textures:HashMap<usize,Vec<u8>>,
 }
 impl Default for LaunchConfig {
-    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:7,palette:0,expedition:false,deep_dive:false,recipes:Vec::new(),textures:HashMap::new()}}
+    fn default()->Self {Self{slot:0,seed:20260,survival:true,graphics:0,generator:8,palette:0,expedition:false,deep_dive:false,recipes:Vec::new(),textures:HashMap::new()}}
 }
 pub fn data_dir()->PathBuf {
     #[cfg(target_os="android")]
     {
         // Build and packaging select the same whitelisted package; the default is QA only.
-        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.coast020");
+        let package=option_env!("VOXELWILD_ANDROID_PACKAGE").unwrap_or("com.voxelwild.rift021");
         PathBuf::from("/data/data").join(package).join("files")
     }
     #[cfg(not(target_os="android"))]
@@ -44,7 +44,7 @@ impl LaunchConfig {
                 "seed"=>if let Ok(v)=value.parse(){c.seed=v;},
                 "survival"=>c.survival=value=="1",
                 "graphics"=>if let Ok(v)=value.parse::<u8>(){if v<3 {c.graphics=v;}},
-                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=7 {c.generator=v;}},
+                "generator"=>if let Ok(v)=value.parse::<u8>(){if v<=8 {c.generator=v;}},
                 "expedition"=>c.expedition=value=="1",
                 "deep_dive"=>c.deep_dive=value=="1",
                 "palette"=>if let Ok(v)=value.parse::<u8>(){if v<=4 {c.palette=v;}},

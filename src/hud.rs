@@ -592,7 +592,7 @@ pub fn update_hud(
                     clock,
                     min,
                     if rafting {" RAFT"} else if flying { " FLYING" } else if swimming {" DIVING"} else { "" }
-                )}else{format!("{}   {:02}:{:02}",world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),clock,min)};
+                )}else if swimming && pos.y<world.sea_level() as f32{format!("{}   Depth {:.0}",world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),world.sea_level() as f32-pos.y)}else{format!("{}   {:02}:{:02}",world.biome_name(pos.x.floor() as i32,pos.z.floor() as i32),clock,min)};
                 if text.0 != line {
                     text.0 = line;
                 }

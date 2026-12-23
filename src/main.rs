@@ -1,3 +1,4 @@
+mod pelt;
 mod blocks;
 mod texture_art;
 mod launch;

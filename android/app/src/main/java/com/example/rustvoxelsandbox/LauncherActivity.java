@@ -64,7 +64,7 @@ public final class LauncherActivity extends Activity {
     private static final String LEGACY="https://github.com/fatmanlibra-debug/Recode-Minecraft-bedrock-in-rust/releases/tag/voxelwild-legacy-0.6";
     private static final int INK=0xff181c24, PANEL=0xff272e39, EDGE=0xff3a4555, TEXT=0xfff3f5f8, MUTED=0xffb1bccc, ACCENT=0xff9be5c4;
     private static final int SHELL=0xff11161e;
-    private static final String[] GENERATIONS={"Classic","Frontier","Tides","Depths","Archipelago","Expanse","Harbor","Deepwater"};
+    private static final String[] GENERATIONS={"Classic","Frontier","Tides","Depths","Archipelago","Expanse","Harbor","Deepwater","Rift"};
     private static final String TIDES_RELEASE=RELEASES+"/tag/voxelwild-tides-isolated-0.8";
     private static final String FRONTIER_RELEASE=RELEASES+"/tag/voxelwild-build-61";
     private EditText name, seed, packSearch;
@@ -197,7 +197,7 @@ public final class LauncherActivity extends Activity {
         newSeed.setText(Long.toString(new Random().nextInt()&0xffffffffL));
         button(form,"Randomize seed",v->newSeed.setText(Long.toString(new Random().nextInt()&0xffffffffL)));
         addLabel(form,"Mode");Spinner mode=spinner(form,new String[]{"Creative","Survival"});mode.setSelection(1);
-        addLabel(form,"Terrain");Spinner terrain=spinner(form,GENERATIONS);terrain.setSelection(6);
+        addLabel(form,"Terrain");Spinner terrain=spinner(form,GENERATIONS);terrain.setSelection(8);
         ScrollView frame=new ScrollView(this);frame.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Create a world").setView(frame)
             .setPositiveButton("Create",null).setNegativeButton("Cancel",null).create();
@@ -224,7 +224,7 @@ public final class LauncherActivity extends Activity {
             String k="world_"+i+"_";
             String n=prefs.getString(k+"name","World "+(i+1));
             boolean saved=worldFile(i).isFile();
-            int gen=Math.max(0,Math.min(7,prefs.getInt(k+"generator",saved?0:7)));
+            int gen=Math.max(0,Math.min(8,prefs.getInt(k+"generator",saved?0:8)));
             LinearLayout c=card(worldList);
             if(i==current)c.setBackground(background(PANEL,ACCENT,14));
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);c.addView(line);
@@ -307,11 +307,11 @@ public final class LauncherActivity extends Activity {
         heading(playPage,"Behavior packs",19);homeBehavior=horizontalShelf(playPage);
         expedition=button(playPage,"START REEF EXPEDITION",v->{
             if(locked()){status.setText("Choose an unused slot for a reef expedition.");return;}
-            generation.setSelection(7);modes.setSelection(1);launch(true);
+            generation.setSelection(8);modes.setSelection(1);launch(true);
         });
         deepDive=button(playPage,"START DEEP DIVE",v->{
             if(locked()){status.setText("Choose an unused slot for a deep dive.");return;}
-            generation.setSelection(7);modes.setSelection(1);launch(false,true);
+            generation.setSelection(8);modes.setSelection(1);launch(false,true);
         });
         button(playPage,"Browse all packs",v->showTab(2));
         button(playPage,"Controls & field guide",v->new AlertDialog.Builder(this).setTitle("Field guide")
@@ -325,7 +325,7 @@ public final class LauncherActivity extends Activity {
         addLabel(settings,"World name");name=field(settings,"World name");
         addLabel(settings,"Seed");seed=field(settings,"0–4294967295");seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         addLabel(settings,"Game mode");modes=spinner(settings,new String[]{"Creative — unlimited blocks","Survival — collect, craft and eat"});
-        addLabel(settings,"Terrain edition");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)","Depths (0.8.1 salvage and currents)","Archipelago (islands and lagoons)","Expanse (192-block worlds and rivers)","Harbor (frontier lodges and lookout ruins)","Deepwater (224-block worlds and ocean trenches)"});
+        addLabel(settings,"Terrain edition");generation=spinner(settings,new String[]{"Classic (0.6 terrain)","Frontier (0.7 oceans and biomes)","Tides (0.8 reefs and marine life)","Depths (0.8.1 salvage and currents)","Archipelago (islands and lagoons)","Expanse (192-block worlds and rivers)","Harbor (frontier lodges and lookout ruins)","Deepwater (224-block worlds and ocean trenches)","Rift (up to 127 blocks of ocean depth)"});
         addLabel(settings,"Graphics");graphics=spinner(settings,new String[]{"Stable — fixed distance, calm visuals","Low — 2-chunk view","Adaptive — performance scaling"});
         primary(button(settings,"Save world settings",v->{
             if(!busy&&saveWorld()){refreshWorldPicker();refreshWorldList();refreshDetails();status.setText("World settings saved.");}
@@ -355,9 +355,10 @@ public final class LauncherActivity extends Activity {
         heading(versionsPage,"Version archive",19);
         downloadsList=vertical();versionsPage.addView(downloadsList);
         primary(button(versionsPage,"Check for releases",v->versionManager()));
-        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Coast "+installedVersion(),19);
-        muted(currentCard,"Current edition • New terrain art, depth shading and compact touch controls. Your older APKs can remain alongside this one.",14);
+        LinearLayout currentCard=card(versionsPage);heading(currentCard,"Rift "+installedVersion(),19);
+        muted(currentCard,"Current edition • Deeper trenches, new wildlife and smarter enemies. Your older APKs can remain alongside this one.",14);
         primary(button(currentCard,"Play current edition",v->showTab(0)));
+        editionCard(versionsPage,"Coast 0.20.1","com.voxelwild.coast020",RELEASES+"/tag/voxelwild-coast-0.20.1-3","Original shoreline and compact controls.");
         editionCard(versionsPage,"Trailcraft 0.19.0","com.voxelwild.trailcraft019",RELEASES+"/tag/voxelwild-trailcraft-0.19.0-1","Architecture, tool wear and illustrated recipes.");
         editionCard(versionsPage,"Deepwater 0.18.0","com.voxelwild.deepwater018",RELEASES+"/tag/voxelwild-deepwater-0.18.0-1","Deep ocean generation and previous gameplay edition.");
         editionCard(versionsPage,"Harbor 0.17.0","com.voxelwild.harbor017",RELEASES+"/tag/voxelwild-harbor-0.17.0-1","Original frontier lodges and launcher edition.");
@@ -386,7 +387,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout data=card(settingsPage);heading(data,"Storage & backups",18);
         button(data,"Export selected world",v->exportWorld());button(data,"Restore world backup",v->restoreWorld());
         LinearLayout about=card(settingsPage);heading(about,"About Voxelwild",18);
-        muted(about,"Coast "+installedVersion()+" · Independent Rust voxel sandbox.",14);
+        muted(about,"Rift "+installedVersion()+" · Independent Rust voxel sandbox.",14);
         button(about,"Project website",v->browse("https://voxelwild.evenhoneydew4.chatgpt.site"));
         button(about,"Release notes",v->browse(RELEASES));
         status=label("",12);status.setTextColor(ACCENT);status.setMaxLines(3);status.setPadding(dp(16),dp(3),dp(16),dp(3));main.addView(status);
@@ -606,7 +607,7 @@ public final class LauncherActivity extends Activity {
         seed.setText(prefs.getString(key("seed"),String.valueOf(20260L + current * 7919L)));
         seed.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
         modes.setSelection(prefs.getInt(key("mode"),locked()?0:1)==1?1:0);
-        generation.setSelection(Math.max(0,Math.min(7,prefs.getInt(key("generator"),locked()?0:7))));
+        generation.setSelection(Math.max(0,Math.min(8,prefs.getInt(key("generator"),locked()?0:8))));
         generation.setEnabled(!locked());
         // Changing an existing world between creative and survival would invalidate inventory semantics.
         modes.setEnabled(!worldSave().exists()&&!prefs.getBoolean(key("launched"),false));
@@ -810,7 +811,7 @@ public final class LauncherActivity extends Activity {
                 if(meta==null||meta.optInt("format")!=1||world==null||world.length==0)throw new IOException("Invalid backup format.");
                 if(meta.has("sha256")&&!digest(world).equalsIgnoreCase(meta.getString("sha256")))throw new IOException("Backup checksum does not match.");
                 int gen=meta.optInt("generator",0);
-                if(gen<0||gen>7)throw new IOException("This world requires a newer engine.");
+                if(gen<0||gen>8)throw new IOException("This world requires a newer engine.");
                 String ron=new String(world,StandardCharsets.UTF_8).trim();
                 if(!ron.startsWith("(")||!ron.endsWith(")")||!ron.contains("seed:")||!ron.contains("edits:"))throw new IOException("Backup does not contain a recognizable Voxelwild world.");
                 String n=meta.getString("name"),seedText=meta.getString("seed");long seedValue=Long.parseLong(seedText);int mode=meta.getInt("mode");

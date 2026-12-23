@@ -8,17 +8,17 @@ use crate::{
 };
 use std::f32::consts::TAU;
 
-const MAX_MARINE:usize=24;
+const MAX_MARINE:usize=32;
 const MAX_PREDATORS:usize=2;
 const MAX_SPAWN_GROUP:usize=3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Species { Silverfin, Sunscale, RibbonRay, ReefStalker, Shellback, Needlefish, LanternEel, GlassRay }
+enum Species { Silverfin, Sunscale, RibbonRay, ReefStalker, Shellback, Needlefish, LanternEel, GlassRay, CrownJelly, ReefCrab, Emberfin, Sawbill }
 impl Species {
-    fn index(self)->usize {match self {Self::Silverfin=>0,Self::Sunscale=>1,Self::RibbonRay=>2,Self::ReefStalker=>3,Self::Shellback=>4,Self::Needlefish=>5,Self::LanternEel=>6,Self::GlassRay=>7}}
-    fn speed(self)->f32 {match self {Self::Silverfin=>1.7,Self::Sunscale=>1.25,Self::RibbonRay=>0.85,Self::ReefStalker=>2.1,Self::Shellback=>0.65,Self::Needlefish=>2.3,Self::LanternEel=>1.35,Self::GlassRay=>0.9}}
+    fn index(self)->usize {match self {Self::Silverfin=>0,Self::Sunscale=>1,Self::RibbonRay=>2,Self::ReefStalker=>3,Self::Shellback=>4,Self::Needlefish=>5,Self::LanternEel=>6,Self::GlassRay=>7,Self::CrownJelly=>8,Self::ReefCrab=>9,Self::Emberfin=>10,Self::Sawbill=>11}}
+    fn speed(self)->f32 {match self {Self::Silverfin=>1.7,Self::Sunscale=>1.25,Self::RibbonRay=>0.85,Self::ReefStalker=>2.1,Self::Shellback=>0.65,Self::Needlefish=>2.3,Self::LanternEel=>1.35,Self::GlassRay=>0.9,Self::CrownJelly=>0.42,Self::ReefCrab=>0.72,Self::Emberfin=>1.85,Self::Sawbill=>2.45}}
     fn health(self)->f32 {match self {Self::RibbonRay=>10.0,Self::ReefStalker=>14.0,Self::Shellback=>14.0,Self::GlassRay=>8.0,Self::LanternEel=>6.0,_=>4.0}}
-    fn name(self)->&'static str {match self {Self::Silverfin=>"Silverfin",Self::Sunscale=>"Sunscale",Self::RibbonRay=>"Ribbon ray",Self::ReefStalker=>"Reef stalker",Self::Shellback=>"Shellback",Self::Needlefish=>"Needlefish",Self::LanternEel=>"Lantern eel",Self::GlassRay=>"Glass ray"}}
+    fn name(self)->&'static str {match self {Self::Silverfin=>"Silverfin",Self::Sunscale=>"Sunscale",Self::RibbonRay=>"Ribbon ray",Self::ReefStalker=>"Reef stalker",Self::Shellback=>"Shellback",Self::Needlefish=>"Needlefish",Self::LanternEel=>"Lantern eel",Self::GlassRay=>"Glass ray",Self::CrownJelly=>"Crown jelly",Self::ReefCrab=>"Reef crab",Self::Emberfin=>"Emberfin",Self::Sawbill=>"Sawbill"}}
 }
 #[derive(Component)]
 pub struct MarineCreature {
@@ -28,7 +28,7 @@ pub struct MarineCreature {
 pub struct MarineClock { elapsed:f32, serial:u32, tool_cooldown:f32 }
 #[derive(Resource)]
 pub struct MarineArt {
-    cube:Handle<Mesh>, bodies:[Handle<StandardMaterial>;8], fin:Handle<StandardMaterial>,
+    cube:Handle<Mesh>, bodies:[Handle<StandardMaterial>;12], eye:Handle<StandardMaterial>, ivory:Handle<StandardMaterial>, fin:Handle<StandardMaterial>,
     raft:Handle<StandardMaterial>, float:Handle<StandardMaterial>,
 }
 #[derive(Component)]
@@ -39,11 +39,17 @@ pub struct FishingFloat;
 pub struct Fishing {
     pub cast:Option<Vec3>, pub remaining:f32, serial:u32,
 }
-pub fn setup(mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,mut materials:ResMut<Assets<StandardMaterial>>){
+pub fn setup(mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,mut materials:ResMut<Assets<StandardMaterial>>, mut images:ResMut<Assets<Image>>){
+    let scales=crate::pelt::coat(&mut images,0);
+    let bars=crate::pelt::coat(&mut images,1);
     let mut material=|rgb:[f32;3]| materials.add(StandardMaterial{base_color:Color::srgb(rgb[0],rgb[1],rgb[2]),unlit:true,..default()});
-    let art=MarineArt {cube:meshes.add(Cuboid::new(1.0,1.0,1.0)),
-        bodies:[material([0.48,0.72,0.76]),material([0.90,0.65,0.26]),material([0.36,0.47,0.65]),material([0.34,0.16,0.31]),material([0.38,0.53,0.28]),material([0.38,0.65,0.62]),material([0.11,0.48,0.62]),material([0.62,0.81,0.86])],
+    let mut art=MarineArt {cube:meshes.add(Cuboid::new(1.0,1.0,1.0)),
+        bodies:[material([0.48,0.72,0.76]),material([0.90,0.65,0.26]),material([0.36,0.47,0.65]),material([0.34,0.16,0.31]),material([0.38,0.53,0.28]),material([0.38,0.65,0.62]),material([0.11,0.48,0.62]),material([0.62,0.81,0.86]),material([0.91,0.49,0.94]),material([0.98,0.36,0.19]),material([1.,0.48,0.08]),material([0.24,0.73,0.83])],
+        eye:material([0.04,0.06,0.10]),ivory:material([1.,0.92,0.70]),
         fin:material([0.12,0.23,0.28]),raft:material([0.59,0.43,0.22]),float:material([0.90,0.50,0.25])};
+    for (i,m) in art.bodies.iter_mut().enumerate(){
+        materials.get_mut(&*m).unwrap().base_color_texture=Some(if i%2==0{scales.clone()}else{bars.clone()});
+    }
     // The separate opaque visual models never sit on the same plane as liquid or UI.
     commands.spawn((Mesh3d(art.cube.clone()),MeshMaterial3d(art.raft.clone()),
         Transform::from_scale(Vec3::new(1.45,0.15,2.15)),Visibility::Hidden,RaftModel));
@@ -61,13 +67,40 @@ fn swim_clear(world:&VoxelWorld,pos:Vec3)->bool{
         .iter().all(|v|water_at(world,pos+*v))
 }
 fn spawn_creature(commands:&mut Commands,art:&MarineArt,species:Species,pos:Vec3,phase:f32){
-    let body=match species{Species::Silverfin=>Vec3::new(0.25,0.24,0.68),Species::Sunscale=>Vec3::new(0.22,0.38,0.51),Species::RibbonRay=>Vec3::new(1.08,0.13,0.64),Species::ReefStalker=>Vec3::new(0.59,0.48,1.03),Species::Shellback=>Vec3::new(0.75,0.35,0.95),Species::Needlefish=>Vec3::new(0.15,0.14,1.15),Species::LanternEel=>Vec3::new(0.24,0.24,1.32),Species::GlassRay=>Vec3::new(1.35,0.12,0.77)};
+    let body=match species{Species::Silverfin=>Vec3::new(0.25,0.24,0.68),Species::Sunscale=>Vec3::new(0.22,0.38,0.51),Species::RibbonRay=>Vec3::new(1.08,0.13,0.64),Species::ReefStalker=>Vec3::new(0.59,0.48,1.03),Species::Shellback=>Vec3::new(0.75,0.35,0.95),Species::Needlefish=>Vec3::new(0.15,0.14,1.15),Species::LanternEel=>Vec3::new(0.24,0.24,1.32),Species::GlassRay=>Vec3::new(1.35,0.12,0.77),Species::CrownJelly=>Vec3::new(0.68,0.35,0.68),Species::ReefCrab=>Vec3::new(0.52,0.24,0.40),Species::Emberfin=>Vec3::new(0.26,0.33,0.63),Species::Sawbill=>Vec3::new(0.32,0.32,1.16)};
     let tail=match species{Species::RibbonRay|Species::GlassRay=>Vec3::new(0.10,0.08,0.52),Species::LanternEel=>Vec3::new(0.14,0.17,0.6),_=>Vec3::new(0.12,0.39,0.23)};
     commands.spawn((Transform::from_translation(pos),Visibility::Inherited,
         MarineCreature{species,phase,heading:Vec3::new(phase.cos(),0.0,phase.sin()),health:species.health(),attack_delay:0.0}))
         .with_children(|p|{
             p.spawn((Mesh3d(art.cube.clone()),MeshMaterial3d(art.bodies[species.index()].clone()),Transform::from_scale(body)));
-            p.spawn((Mesh3d(art.cube.clone()),MeshMaterial3d(art.fin.clone()),Transform::from_xyz(0.0,0.0,body.z*0.5+tail.z*0.5+0.025).with_scale(tail)));
+            {
+                let mut piece=|at:Vec3,size:Vec3,m:&Handle<StandardMaterial>|{
+                    p.spawn((Mesh3d(art.cube.clone()),MeshMaterial3d(m.clone()),Transform::from_translation(at).with_scale(size)));
+                };
+                let skin=&art.bodies[species.index()];
+                if species==Species::CrownJelly {
+                    piece(Vec3::Y*0.21,Vec3::new(0.43,0.15,0.43),&art.bodies[7]);
+                    for i in 0..6{
+                        let a=i as f32*TAU/6.;let len=0.44+0.12*(i%3) as f32;
+                        piece(Vec3::new(a.cos()*0.22,-0.16-len*0.5,a.sin()*0.22),Vec3::new(0.075,len,0.075),if i%2==0{skin}else{&art.bodies[7]});
+                    }
+                    return;
+                }
+                for sign in [-1.,1.]{
+                    let eye=Vec3::new(sign*body.x*0.49,body.y*0.14,-body.z*0.32);
+                    piece(eye,Vec3::new(0.046,0.10,0.105),&art.ivory);
+                    piece(eye+Vec3::new(sign*0.021,0.,-0.012),Vec3::new(0.032,0.065,0.062),&art.eye);
+                    if species==Species::ReefCrab{
+                        for z in [-0.14,0.,0.14]{piece(Vec3::new(sign*0.32,-0.12,z),Vec3::new(0.22,0.10,0.075),&art.fin);}
+                        piece(Vec3::new(sign*0.29,0.,-0.27),Vec3::new(0.19,0.19,0.24),skin);
+                    }else if !matches!(species,Species::Shellback|Species::GlassRay){
+                        piece(Vec3::new(sign*body.x*0.57,-0.04,0.02),Vec3::new(body.x*0.32,0.055,body.z*0.32),&art.ivory);
+                    }
+                }
+                if species==Species::ReefCrab{return;}
+                if species==Species::Sawbill{piece(Vec3::new(0.,0.,-0.76),Vec3::new(0.09,0.07,0.41),&art.ivory);}
+                piece(Vec3::new(0.,0.,(body.z+tail.z)*0.5-0.025),tail,&art.fin);
+            }
             if species==Species::Shellback{
                 p.spawn((Mesh3d(art.cube.clone()),MeshMaterial3d(art.fin.clone()),Transform::from_xyz(0.0,0.02,-0.58).with_scale(Vec3::new(0.25,0.24,0.3))));
                 for side in [-1.0,1.0] {for z in [-0.28,0.28]{
@@ -133,6 +166,17 @@ pub fn tick(
     let selected=hotbar.block();
     let using_tool=input.action && clock.tool_cooldown<=0.0 && (!hotbar.survival || hotbar.count(selected)>0);
     let mut released=0usize;
+    if world.generator==8 && clock.serial==0 && world.sea_level() as f32-pos.y>40. && water_at(&world,pos){
+        for (dx,dy,dz) in [(-1.4,0.45,-4.5),(1.15,-0.2,-4.),(0.2,0.7,-6.)]{
+            let at=pos+Vec3::new(dx,dy,dz);
+            if swim_clear(&world,at)&&swim_clear(&world,at-Vec3::Y){
+                spawn_creature(&mut commands,&art,Species::CrownJelly,at,dx+3.);
+                released+=1;
+            }
+        }
+        clock.serial=1;
+        info!("RIFT jelly bloom count={}",released);
+    }
     // The selected item determines the contextual action. The raft stays owned when deployed.
     if input.action {
         match hotbar.block() {
@@ -164,7 +208,7 @@ pub fn tick(
                     if hotbar.consume(Block::FishJar) {
                         if hotbar.survival {hotbar.add(Block::WaterJar,1);}
                         spawn_creature(&mut commands,&art,Species::Silverfin,p,0.3);
-                        released=1;hotbar.notice="Released Silverfin".into();
+                        released+=1;hotbar.notice="Released Silverfin".into();
                     }
                 }else{hotbar.notice="Aim at clear water; leave room for fish and jar".into();}
                 hotbar.label_timer=4.0;clock.tool_cooldown=0.5;
@@ -215,7 +259,8 @@ pub fn tick(
         if attack.is_none() {hotbar.notice=(if spear{"Aim the tethered spear at a visible creature"}else{"Aim at a nearby Silverfin"}).into();hotbar.label_timer=3.0;}
     }
     // A bounded snapshot provides real schooling without mutable query aliasing.
-    let school:Vec<_>=mobs.iter().filter(|(_,t,m)|matches!(m.species,Species::Silverfin|Species::Sunscale)&&pos.distance_squared(t.translation)<35.0*35.0)
+    let threats:Vec<_>=mobs.iter().filter(|(_,_,m)|m.species==Species::ReefStalker).map(|(_,t,_)|t.translation).collect();
+    let school:Vec<_>=mobs.iter().filter(|(_,t,m)|matches!(m.species,Species::Silverfin|Species::Sunscale|Species::Emberfin)&&pos.distance_squared(t.translation)<35.0*35.0)
         .map(|(e,t,m)|(e,t.translation,m.species,m.heading)).collect();
     let mut count=released;let mut predators=0usize;
     for (entity,mut tf,mut mob) in &mut mobs {
@@ -245,11 +290,11 @@ pub fn tick(
         count+=1;if mob.species==Species::ReefStalker{predators+=1;}
         mob.attack_delay=(mob.attack_delay-dt).max(0.0);
         mob.phase=(mob.phase+dt*0.35).rem_euclid(TAU);
-        let aggressive=mob.species==Species::ReefStalker && hotbar.survival && submerged && distance<9.0;
+        let aggressive=mob.species==Species::ReefStalker && hotbar.survival && submerged && distance<9.0 && unobstructed(&world,tf.translation,pos);
         let evade=mob.species!=Species::ReefStalker && submerged && distance<2.8;
         let mut idle=Vec3::new(mob.phase.cos(),(mob.phase*2.0).sin()*0.22,mob.phase.sin());
         // Fish align with neighbours, approach the school and repel at very close range.
-        if matches!(mob.species,Species::Silverfin|Species::Sunscale) {
+        if matches!(mob.species,Species::Silverfin|Species::Sunscale|Species::Emberfin) {
             let mut center=Vec3::ZERO;let mut align=Vec3::ZERO;let mut separate=Vec3::ZERO;let mut n=0.0f32;
             for &(other,p,kind,heading) in &school{
                 if other==entity||kind!=mob.species{continue;}
@@ -259,23 +304,38 @@ pub fn tick(
             }
             if n>0.0{idle=idle*0.5+(center/n)*0.28+(align/n)*0.9+separate*0.5;}
         }
-        let target=if aggressive {to_player.normalize_or_zero()}else if evade {-to_player.normalize_or_zero()}else{idle.normalize_or_zero()};
-        let heading=mob.heading.lerp(target,(dt*1.6).min(1.0)).normalize_or_zero();
-        let step=(heading*mob.species.speed()*(if evade{1.6}else{1.0})+Vec3::Y*world.vertical_current(tf.translation)*0.4)*dt;
-        if swim_clear(&world,tf.translation+step) {
-            tf.translation+=step;mob.heading=heading;
-        }else{
-            mob.phase=(mob.phase+0.65).rem_euclid(TAU);mob.heading=Vec3::new(-heading.z,0.18,heading.x).normalize_or_zero();
+        if mob.species==Species::CrownJelly{idle.y=(mob.phase*3.).sin()*1.8;}
+        if mob.species==Species::ReefCrab{
+            idle.y=if water_at(&world,tf.translation-Vec3::Y*0.52){-1.2}else{0.};
         }
+        let danger=threats.iter().map(|p|tf.translation-*p).filter(|d|d.length_squared()<25.)
+            .min_by(|a,b|a.length_squared().total_cmp(&b.length_squared()));
+        let flee=mob.species!=Species::ReefStalker && (evade||danger.is_some());
+        let target=if aggressive{to_player}else if flee{danger.unwrap_or(-to_player)}else{idle};
+        let heading=mob.heading.lerp(target.normalize_or_zero(),(dt*if flee{5.}else{2.}).min(1.)).normalize_or_zero();
+        let side=Vec3::new(-heading.z,0.,heading.x);
+        let look=if matches!(mob.species,Species::Sawbill|Species::LanternEel){0.78}else{0.43};
+        let mut moved=false;
+        for dir in [heading,heading+side,heading-side,heading+Vec3::Y,heading-Vec3::Y,side,-side,-heading]{
+            let dir=dir.normalize_or_zero();
+            let next=tf.translation+(dir*mob.species.speed()*if flee{1.65}else{1.}+Vec3::Y*world.vertical_current(tf.translation)*0.4)*dt;
+            if swim_clear(&world,next)&&water_at(&world,next+dir*look){
+                tf.translation=next;mob.heading=dir;moved=true;break;
+            }
+        }
+        if !moved{mob.phase+=0.3;mob.heading=-heading;}
         if mob.heading.length_squared()>0.1 {
-            tf.rotation=Quat::from_rotation_y((-mob.heading.x).atan2(-mob.heading.z));
+            let yaw=(-mob.heading.x).atan2(-mob.heading.z);
+            let pose=Quat::from_rotation_y(yaw)*Quat::from_rotation_x(mob.heading.y.clamp(-0.55,0.55));
+            tf.rotation=tf.rotation.slerp(pose,(dt*9.).min(1.));
+            if mob.species==Species::CrownJelly{tf.scale.y=1.+0.09*(mob.phase*7.).sin();}
         }
         if aggressive&&distance<1.3&&mob.attack_delay<=0.0&&unobstructed(&world,tf.translation,pos) {
             vitals.health=(vitals.health-2.0*(1.0-hotbar.protection())).max(0.0);mob.attack_delay=1.8;
         }
     }
     clock.elapsed+=dt;
-    if count>=MAX_MARINE || clock.elapsed<1.2{return;}
+    if count>=MAX_MARINE || clock.elapsed<0.76{return;}
     clock.elapsed=0.0;clock.serial=clock.serial.wrapping_add(1);
     // Spawn just outside the player's immediate view, but only inside loaded, navigable water.
     let a=hash2(clock.serial as i32,world.seed as i32,132)*TAU;
@@ -288,10 +348,15 @@ pub fn tick(
     if !swim_clear(&world,center){return;}
     let roll=hash2(clock.serial as i32,world.seed as i32,143);
     let species=if h<world.sea_level()-11&&roll<0.16&&predators<MAX_PREDATORS{Species::ReefStalker}
+        else if world.generator>=8&&world.sea_level() as f32-y>22.&&roll<0.44{Species::CrownJelly}
+        else if world.generator>=8&&roll>0.89{Species::Sawbill}
+        else if world.generator>=8&&y-(h as f32)<6.&&roll>0.68{Species::ReefCrab}
+        else if world.generator>=8&&roll>0.46&&roll<0.61{Species::Emberfin}
         else if world.generator>=7&&world.sea_level() as f32-y>=26.0&&roll<0.58{Species::LanternEel}
         else if world.generator>=7&&world.sea_level() as f32-y>=26.0{Species::GlassRay}
         else if world.generator>=4&&roll>0.87{Species::Shellback}else if world.generator>=4&&roll>0.73{Species::Needlefish}else if roll<0.22{Species::RibbonRay}else if roll<0.55{Species::Sunscale}else{Species::Silverfin};
-    let group=if matches!(species,Species::Silverfin|Species::Sunscale){MAX_SPAWN_GROUP}else{1};
+    let center=if species==Species::ReefCrab{Vec3::new(center.x,h as f32+1.35,center.z)}else{center};
+    let group=if matches!(species,Species::Silverfin|Species::Sunscale|Species::Emberfin){MAX_SPAWN_GROUP}else{1};
     for i in 0..group.min(MAX_MARINE-count){
         let p=center+Vec3::new(i as f32*0.75,0.0,i as f32*0.38);
         if swim_clear(&world,p){spawn_creature(&mut commands,&art,species,p,a+i as f32*0.21);}
